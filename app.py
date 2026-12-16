@@ -352,7 +352,7 @@ class BotState:
 
     def increment_match(self, uid, map_slot: int = 1, map_code: str = ""):
         uid_str = str(uid)
-        self.total_matches += 1
+        self.total_matches = int(getattr(self, "total_matches", 0)) + 1
         if uid_str in self.accounts:
             acc = self.accounts[uid_str]
             acc["matches_played"] += 1
@@ -2517,6 +2517,10 @@ async def play_game_craftland(
                     await asyncio.sleep(0.6)
                     await loop.sock_sendto(sock, bytes.fromhex(auth448_pkt2_hex), (resolved_ip, port))
                     print_success(f"[UDP #{match_index}] JOIN(3043) + AUTH(448) dispatched", uid=uid_str)
+                    try:
+                        bot_state.increment_match(uid_str, map_slot=map_slot, map_code=map_code)
+                    except Exception:
+                        pass
                     bot_state.update_status(uid_str, "IN_MATCH", await _get_match_count(uid_str))
                     if AUTO_MOVE_ENABLED and move_task is None:
                         move_task = asyncio.create_task(
@@ -2872,7 +2876,7 @@ async def functional_lone_wolf(
                     if not frames:
                         no_response_count += 1
                         if no_response_count > 120:
-                            print_warning(f"[GATEWAY] Silent timeout ({uid_str}). Reconnecting...", uid=uid_str)
+                            print_warning(f"[GATEWAY] Silent timeout ({uid_str}) -> reconnecting...", uid=uid_str)
                             raise ConnectionError("Gateway idle timeout")
                         continue
 
@@ -2993,7 +2997,7 @@ async def functional_lone_wolf(
                 play_matches.clear()
                 raise
             except Exception as e:
-                print_error(f"[GATEWAY] TCP state ({uid_str}): {e}", uid=uid_str)
+                print_warning(f"[GATEWAY] TCP state ({uid_str}): {e} -> reconnecting...", uid=uid_str)
                 play_matches[:] = [m for m in play_matches if not m.done()]
                 if writer:
                     try:
