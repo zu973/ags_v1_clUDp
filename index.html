@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AGS CRAFTLAND UDP • AGS COMMUNITY</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-obsidian: #04060b;
+      --bg-navy: #09152b;
+      --bg-card: rgba(9, 21, 43, 0.52);
+      --border-glow: rgba(0, 163, 255, 0.24);
+      --border-bright: rgba(56, 189, 248, 0.55);
+      --accent-blue: #00a3ff;
+      --accent-cyan: #38bdf8;
+      --accent-green: #22c55e;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+      --accent-magenta: #c084fc;
+      --text-primary: #f1f5f9;
+      --text-muted: #94a3b8;
+      --font-display: 'Syne', 'Space Grotesk', sans-serif;
+      --font-sans: 'Space Grotesk', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; background: var(--bg-obsidian); color: var(--text-primary); font-family: var(--font-sans); }
+    body {
+      background:
+        radial-gradient(ellipse 80% 50% at 15% 10%, rgba(0, 163, 255, 0.12), transparent 60%),
+        radial-gradient(ellipse 65% 45% at 85% 35%, rgba(9, 21, 43, 0.85), transparent 70%),
+        radial-gradient(ellipse 70% 50% at 50% 90%, rgba(56, 189, 248, 0.08), transparent 65%),
+        var(--bg-obsidian);
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.55;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #04060b; }
+    ::-webkit-scrollbar-thumb { background: rgba(0, 163, 255, 0.35); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent-cyan); }
+
+    /* Top Fixed Header */
+    .topbar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+      height: 68px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 clamp(16px, 4vw, 48px);
+      background: rgba(4, 6, 11, 0.78);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.14);
+    }
+    .brand {
+      display: flex; align-items: center; gap: 12px;
+      font-family: var(--font-display); font-weight: 800; letter-spacing: 0.04em;
+      font-size: 1.05rem;
+    }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--accent-cyan);
+      box-shadow: 0 0 14px var(--accent-cyan), 0 0 28px var(--accent-blue);
+      animation: pulse 2s infinite;
+    }
+    .brand-sub {
+      font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent-cyan);
+      letter-spacing: 0.08em; text-transform: uppercase;
+      opacity: 0.9;
+    }
+    .topbar-right { display: flex; align-items: center; gap: 12px; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(9, 21, 43, 0.8);
+      border: 1px solid var(--border-glow);
+      font-family: var(--font-mono); font-size: 0.75rem; color: var(--accent-cyan);
+    }
+
+    /* Floating Chapter Index (andreysol.in inspired) */
+    .chapter-nav {
+      position: fixed; right: 24px; top: 50%; transform: translateY(-50%);
+      z-index: 40;
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 12px 10px;
+      background: rgba(4, 6, 11, 0.72);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.16);
+      border-radius: 16px;
+    }
+    .chapter-link {
+      display: flex; align-items: center; gap: 10px;
+      text-decoration: none; color: var(--text-muted);
+      font-family: var(--font-mono); font-size: 0.72rem;
+      padding: 6px 10px; border-radius: 10px;
+      transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+      white-space: nowrap;
+    }
+    .chapter-link .num { color: rgba(56, 189, 248, 0.5); font-weight: 700; }
+    .chapter-link:hover, .chapter-link.active {
+      color: var(--text-primary);
+      background: rgba(0, 163, 255, 0.14);
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+    .chapter-link.active .num { color: var(--accent-cyan); }
+
+    /* Mobile Bottom Nav */
+    @media (max-width: 1180px) {
+      .chapter-nav {
+        right: 12px; left: 12px; top: auto; bottom: 12px; transform: none;
+        flex-direction: row; overflow-x: auto; padding: 8px;
+      }
+      .chapter-link { padding: 6px 10px; font-size: 0.68rem; }
+    }
+
+    /* Main Container & Sections */
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 96px clamp(16px, 4vw, 48px) 120px;
+      padding-right: clamp(16px, 16vw, 220px);
+    }
+    @media (max-width: 1180px) {
+      main { padding-right: clamp(16px, 4vw, 48px); padding-bottom: 100px; }
+    }
+
+    section.chapter {
+      position: relative;
+      padding: 64px 0;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.08);
+      opacity: 0; transform: translateY(28px);
+      transition: opacity 0.65s ease, transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    section.chapter.visible { opacity: 1; transform: translateY(0); }
+
+    .chapter-kicker {
+      font-family: var(--font-mono); font-size: 0.78rem;
+      color: var(--accent-cyan); letter-spacing: 0.18em; text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+    .chapter-title {
+      font-family: var(--font-display); font-weight: 800;
+      font-size: clamp(2rem, 4.2vw, 3.4rem);
+      line-height: 1.05; letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #ffffff 0%, #93c5fd 55%, #00a3ff 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 24px;
+    }
+
+    /* Glass Cards */
+    .glass {
+      background: var(--bg-card);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border-glow);
+      border-radius: 20px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    /* Buttons & Inputs */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 18px; border-radius: 12px; border: 1px solid var(--border-glow);
+      background: rgba(0, 163, 255, 0.14); color: var(--text-primary);
+      font-family: var(--font-mono); font-size: 0.8rem; font-weight: 600;
+      cursor: pointer; transition: all 0.2s ease;
+    }
+    .btn:hover { background: rgba(0, 163, 255, 0.28); border-color: var(--accent-cyan); transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, #0084ff, #00a3ff);
+      border-color: var(--accent-cyan); color: #fff;
+      box-shadow: 0 8px 24px rgba(0, 163, 255, 0.32);
+    }
+    .btn-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.28); border-color: #ef4444; }
+    .btn-sm { padding: 6px 11px; font-size: 0.72rem; border-radius: 8px; }
+
+    .input, textarea {
+      width: 100%; padding: 11px 14px; border-radius: 12px;
+      background: rgba(4, 6, 11, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      color: var(--text-primary); font-family: var(--font-mono); font-size: 0.84rem;
+      outline: none; transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .input:focus, textarea:focus {
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 0 3px rgba(0, 163, 255, 0.16);
+    }
+
+    /* 01 // HERO SPLIT-SCREEN */
+    .hero-grid {
+      display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 40px; align-items: center;
+      min-height: calc(100vh - 200px);
+    }
+    @media (max-width: 900px) { .hero-grid { grid-template-columns: 1fr; } }
+
+    .hero-kpi-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+      margin-top: 28px;
+    }
+    .kpi-card {
+      padding: 18px; border-radius: 16px;
+      background: rgba(9, 21, 43, 0.58);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+    }
+    .kpi-label { font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; }
+    .kpi-val { font-family: var(--font-display); font-size: 1.9rem; font-weight: 800; color: #fff; margin-top: 4px; }
+
+    /* Interactive Cyber-Panda Stage */
+    .panda-stage {
+      position: relative; display: flex; align-items: center; justify-content: center;
+      padding: 32px; min-height: 360px;
+      background: radial-gradient(circle at 50% 50%, rgba(0, 163, 255, 0.18), rgba(9, 21, 43, 0.35) 60%, transparent 75%);
+      border-radius: 28px; border: 1px solid rgba(56, 189, 248, 0.18);
+      overflow: hidden;
+    }
+    .panda-svg {
+      width: min(300px, 80%); height: auto;
+      filter: drop-shadow(0 0 28px rgba(0, 163, 255, 0.35));
+      animation: floatPanda 4.5s ease-in-out infinite;
+      will-change: transform;
+    }
+    @keyframes floatPanda {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+
+    /* 02 // LIVE CONSOL */
+    .console-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 18px;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.14);
+    }
+    .console-body {
+      height: 400px; overflow-y: auto; padding: 16px 18px;
+      font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.65;
+      background: rgba(2, 4, 9, 0.85); border-radius: 0 0 20px 20px;
+    }
+    .log-line { display: flex; gap: 10px; padding: 3px 6px; border-radius: 6px; word-break: break-word; }
+    .log-ts { color: #64748b; flex-shrink: 0; }
+    .log-badge { font-weight: 700; flex-shrink: 0; min-width: 72px; }
+    .lvl-info .log-badge { color: var(--accent-cyan); }
+    .lvl-success .log-badge { color: var(--accent-green); }
+    .lvl-warning .log-badge { color: var(--accent-amber); }
+    .lvl-error .log-badge { color: var(--accent-red); }
+    .lvl-match {
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      color: #86efac;
+      box-shadow: 0 0 18px rgba(34, 197, 94, 0.16);
+      margin: 4px 0;
+    }
+    .lvl-match .log-badge { color: #4ade80; }
+
+    /* 03 // ACCOUNTS CONSOLE CONTAINER (Scrollable, zero page spam) */
+    .accounts-console-box {
+      max-height: 430px;
+      overflow-y: auto;
+      padding: 16px;
+      background: rgba(2, 4, 9, 0.82);
+      border-radius: 0 0 20px 20px;
+    }
+    .accounts-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px;
+    }
+    .acc-card {
+      padding: 18px; border-radius: 18px;
+      background: rgba(9, 21, 43, 0.56);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .acc-card:hover { border-color: var(--accent-cyan); transform: translateY(-2px); }
+    .pill {
+      display: inline-block; padding: 3px 9px; border-radius: 999px;
+      font-family: var(--font-mono); font-size: 0.68rem; font-weight: 700;
+    }
+    .pill-ONLINE, .pill-IN_MATCH { background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); }
+    .pill-SEARCHING, .pill-CONNECTING { background: rgba(0, 163, 255, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); }
+    .pill-ERROR, .pill-FAILED, .pill-OFFLINE { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 0.78rem; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid rgba(56, 189, 248, 0.1); }
+    th { color: var(--accent-cyan); font-weight: 600; text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.08em; }
+
+    /* 05 // FULL DB STATS */
+    .db-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; }
+    .db-card { padding: 26px; }
+    .db-big { font-family: var(--font-display); font-size: clamp(2rem, 3.6vw, 2.9rem); font-weight: 800; color: var(--accent-cyan); }
+
+    /* 06 // MAP ADD */
+    .map-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+    .map-slot { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: rgba(9, 21, 43, 0.5); border: 1px solid rgba(56, 189, 248, 0.18); }
+    .map-slot-num { font-family: var(--font-mono); font-size: 0.75rem; color: var(--accent-cyan); font-weight: 700; min-width: 58px; }
+
+    /* 07 // ACCOUNT ADD */
+    .import-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+    .drop-zone {
+      padding: 24px; border-radius: 18px; border: 1px dashed rgba(56, 189, 248, 0.45);
+      background: rgba(9, 21, 43, 0.4); text-align: center; cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .drop-zone:hover { border-color: var(--accent-cyan); background: rgba(0, 163, 255, 0.12); }
+
+    /* AUTH OVERLAY */
+    .auth-gate {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+      background: rgba(4, 6, 11, 0.94); backdrop-filter: blur(22px);
+    }
+    .auth-card { width: 100%; max-width: 420px; padding: 34px; }
+    .hidden { display: none !important; }
+
+    .toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      z-index: 120; padding: 10px 20px; border-radius: 999px;
+      background: rgba(9, 21, 43, 0.95); border: 1px solid var(--accent-cyan);
+      font-family: var(--font-mono); font-size: 0.8rem; color: #fff;
+      box-shadow: 0 10px 30px rgba(0, 163, 255, 0.3);
+    }
+
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  </style>
+</head>
+<body>
+
+  <!-- STRICT AUTH GATE -->
+  <div id="authGate" class="auth-gate">
+    <div class="glass auth-card">
+      <div class="chapter-kicker">AGS COMMUNITY // SECURITY GATE</div>
+      <h2 style="font-family:var(--font-display);font-size:1.9rem;margin-bottom:6px;">AGS CRAFTLAND UDP</h2>
+      <p style="color:var(--text-muted);font-size:0.85rem;margin-bottom:22px;">Authenticate to access the telemetry engine &amp; controls. <span style="color:var(--accent-cyan);">Dev: @ags_atif</span></p>
+      <form id="loginForm" style="display:flex;flex-direction:column;gap:14px;">
+        <div>
+          <label style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);">USERNAME</label>
+          <input id="loginUser" class="input" type="text" value="admin" autocomplete="username" required />
+        </div>
+        <div>
+          <label style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);">MASTER PASSWORD</label>
+          <input id="loginPass" class="input" type="password" placeholder="Enter access password" autocomplete="current-password" required />
+        </div>
+        <div id="loginError" style="color:#fca5a5;font-family:var(--font-mono);font-size:0.75rem;min-height:18px;"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">UNLOCK ENGINE</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOP HEADER -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <div>AGS CRAFTLAND UDP</div>
+        <div class="brand-sub">AGS COMMUNITY &bull; Dev: @ags_atif</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="status-pill"><span id="hdrOnline">0</span> ONLINE &bull; <span id="hdrMatches">0</span> MATCHES</div>
+      <button id="logoutBtn" class="btn btn-sm">LOGOUT</button>
+    </div>
+  </header>
+
+  <!-- FLOATING CHAPTER INDEX (andreysol.in style) -->
+  <nav class="chapter-nav" id="chapterNav">
+    <a href="#sec-udp" class="chapter-link active" data-target="sec-udp"><span class="num">01</span> AGS UDP</a>
+    <a href="#sec-console" class="chapter-link" data-target="sec-console"><span class="num">02</span> LIVE CONSOL</a>
+    <a href="#sec-accounts" class="chapter-link" data-target="sec-accounts"><span class="num">03</span> ACCOUNTS</a>
+    <a href="#sec-history" class="chapter-link" data-target="sec-history"><span class="num">04</span> MATCH HISTORY</a>
+    <a href="#sec-db" class="chapter-link" data-target="sec-db"><span class="num">05</span> FULL DB</a>
+    <a href="#sec-maps" class="chapter-link" data-target="sec-maps"><span class="num">06</span> MAP ADD</a>
+    <a href="#sec-add" class="chapter-link" data-target="sec-add"><span class="num">07</span> ACCOUNT ADD</a>
+    <a href="#sec-mgmt" class="chapter-link" data-target="sec-mgmt"><span class="num">08</span> MANAGEMENT</a>
+  </nav>
+
+  <main id="appMain" class="hidden">
+    <!-- 01 // AGS UDP -->
+    <section id="sec-udp" class="chapter visible">
+      <div class="hero-grid">
+        <div>
+          <div class="chapter-kicker">01 // AGS UDP &bull; RAILWAY EDITION</div>
+          <h1 class="chapter-title">CRAFTLAND<br/>AUTOMATION ENGINE</h1>
+          <p style="color:var(--text-muted);max-width:540px;font-size:1rem;">
+            High-concurrency UDP/TCP Craftland matchmaking, sequential 10-map rotation, and real-time telemetry built by <strong style="color:var(--accent-cyan);">AGS COMMUNITY</strong> (<span style="font-family:var(--font-mono);">Dev: @ags_atif</span>).
+          </p>
+          <div class="hero-kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Online Accounts</div><div id="kpiOnline" class="kpi-val">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">Active Matches</div><div id="kpiActive" class="kpi-val">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">Total Matches</div><div id="kpiTotalMatches" class="kpi-val">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">Total Likes Sent</div><div id="kpiLikes" class="kpi-val">0</div></div>
+          </div>
+        </div>
+        <div class="panda-stage" id="pandaStage">
+          <svg id="cyberPanda" class="panda-svg" viewBox="0 0 260 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <radialGradient id="navyGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#00a3ff" stop-opacity="0.45"/>
+                <stop offset="100%" stop-color="#09152b" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="visorGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#00a3ff"/>
+                <stop offset="50%" stop-color="#38bdf8"/>
+                <stop offset="100%" stop-color="#00a3ff"/>
+              </linearGradient>
+            </defs>
+            <circle cx="130" cy="130" r="118" fill="url(#navyGlow)"/>
+            <!-- Ears -->
+            <circle cx="64" cy="64" r="30" fill="#09152b" stroke="#38bdf8" stroke-width="3"/>
+            <circle cx="196" cy="64" r="30" fill="#09152b" stroke="#38bdf8" stroke-width="3"/>
+            <circle cx="64" cy="64" r="14" fill="#00a3ff" fill-opacity="0.25"/>
+            <circle cx="196" cy="64" r="14" fill="#00a3ff" fill-opacity="0.25"/>
+            <!-- Head -->
+            <rect x="44" y="54" width="172" height="154" rx="74" fill="#0d1b36" stroke="#38bdf8" stroke-width="3.5"/>
+            <!-- Cyber Visor -->
+            <rect x="64" y="102" width="132" height="44" rx="22" fill="#04060b" stroke="url(#visorGrad)" stroke-width="3"/>
+            <!-- Eyes (move with cursor) -->
+            <g id="pandaEyes">
+              <circle cx="98" cy="124" r="11" fill="#00a3ff"/>
+              <circle cx="162" cy="124" r="11" fill="#00a3ff"/>
+              <circle cx="101" cy="121" r="4" fill="#e0f2fe"/>
+              <circle cx="165" cy="121" r="4" fill="#e0f2fe"/>
+            </g>
+            <!-- Nose & Mouth -->
+            <ellipse cx="130" cy="160" rx="10" ry="6" fill="#38bdf8"/>
+            <path d="M118 174 Q130 184 142 174" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" fill="none"/>
+            <!-- Headset / HUD -->
+            <path d="M40 120 Q40 42 130 42 Q220 42 220 120" stroke="#00a3ff" stroke-width="3" stroke-dasharray="6 4" fill="none"/>
+            <text x="130" y="236" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="11" letter-spacing="3">AGS // CYBER PANDA</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 // LIVE CONSOL -->
+    <section id="sec-console" class="chapter">
+      <div class="chapter-kicker">02 // REAL-TIME TELEMETRY</div>
+      <h2 class="chapter-title">LIVE CONSOL</h2>
+      <div class="glass">
+        <div class="console-toolbar">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm log-filter active" data-lvl="all">ALL</button>
+            <button class="btn btn-sm log-filter" data-lvl="info">INFO</button>
+            <button class="btn btn-sm log-filter" data-lvl="success">OK</button>
+            <button class="btn btn-sm log-filter" data-lvl="warning">WARN</button>
+            <button class="btn btn-sm log-filter" data-lvl="error">ERR</button>
+            <button class="btn btn-sm log-filter" data-lvl="match" style="border-color:rgba(34,197,94,0.5);color:#86efac;">MATCH FOUND</button>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="toggleAutoScroll" class="btn btn-sm">AUTO-SCROLL: ON</button>
+            <button id="clearConsoleBtn" class="btn btn-sm btn-danger">CLEAR</button>
+          </div>
+        </div>
+        <div id="consoleBody" class="console-body"></div>
+      </div>
+    </section>
+
+    <!-- 03 // ACCOUNTS -->
+    <section id="sec-accounts" class="chapter">
+      <div class="chapter-kicker">03 // ACTIVE WORKER FLEET</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:24px;">
+        <h2 class="chapter-title" style="margin-bottom:0;">ACCOUNTS</h2>
+        <div class="status-pill" style="font-size:0.82rem;padding:8px 16px;">
+          ONLINE ACCOUNTS: <strong id="accOnlineCount" style="color:#4ade80;margin:0 4px;">0</strong> / <span id="accTotalCount">0</span>
+        </div>
+      </div>
+      <div class="glass">
+        <div class="console-toolbar">
+          <div style="font-family:var(--font-mono);font-size:0.76rem;color:var(--accent-cyan);">
+            LIVE ACCOUNT CONSOLE &bull; <span id="accSearchingCount">0</span> SEARCHING &bull; <span id="accInMatchCount">0</span> IN MATCH
+          </div>
+          <input id="accSearchInput" class="input" type="text" placeholder="Filter by Name or UID..." style="max-width:240px;padding:6px 12px;font-size:0.76rem;" />
+        </div>
+        <div class="accounts-console-box">
+          <div id="accountsGrid" class="accounts-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 // MATCH HISTORY -->
+    <section id="sec-history" class="chapter">
+      <div class="chapter-kicker">04 // PER-MAP ROTATION MATRIX</div>
+      <h2 class="chapter-title">MATCH HISTORY</h2>
+      <div class="glass table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>UID</th>
+              <th>Total</th>
+              <th>M1</th><th>M2</th><th>M3</th><th>M4</th><th>M5</th>
+              <th>M6</th><th>M7</th><th>M8</th><th>M9</th><th>M10</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 05 // FULL DB -->
+    <section id="sec-db" class="chapter">
+      <div class="chapter-kicker">05 // GLOBAL AGGREGATED ANALYTICS</div>
+      <h2 class="chapter-title">FULL DB</h2>
+      <div class="db-grid">
+        <div class="glass db-card"><div class="kpi-label">Total Likes Sent</div><div id="dbLikes" class="db-big">0</div></div>
+        <div class="glass db-card"><div class="kpi-label">Total Matches Played</div><div id="dbMatches" class="db-big">0</div></div>
+        <div class="glass db-card"><div class="kpi-label">Total EXP Gained</div><div id="dbExp" class="db-big">0</div></div>
+        <div class="glass db-card"><div class="kpi-label">System Uptime</div><div id="dbUptime" class="db-big">0s</div></div>
+      </div>
+    </section>
+
+    <!-- 06 // MAP ADD -->
+    <section id="sec-maps" class="chapter">
+      <div class="chapter-kicker">06 // SEQUENTIAL 10-SLOT ROTATION</div>
+      <h2 class="chapter-title">MAP ADD</h2>
+      <div class="glass" style="padding:24px;">
+        <p style="color:var(--text-muted);font-size:0.88rem;margin-bottom:18px;">
+          Configure up to 10 Craftland map codes. Every account plays sequentially from Map 01 through the last configured slot and loops indefinitely.
+        </p>
+        <div id="mapSlotsGrid" class="map-grid"></div>
+        <div style="margin-top:20px;display:flex;gap:12px;flex-wrap:wrap;">
+          <button id="saveMapsBtn" class="btn btn-primary">SAVE &amp; SYNC ROTATION</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 // ACCOUNT ADD -->
+    <section id="sec-add" class="chapter">
+      <div class="chapter-kicker">07 // MULTI-MODE IMPORTER</div>
+      <h2 class="chapter-title">ACCOUNT ADD</h2>
+      <div class="import-grid">
+        <div class="glass" style="padding:22px;display:flex;flex-direction:column;gap:14px;">
+          <label class="drop-zone" for="jsonFileInput">
+            <div style="font-family:var(--font-mono);color:var(--accent-cyan);font-weight:700;">UPLOAD .JSON FILE</div>
+            <div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Supports [{"uid","password"}] or ["uid:pass"]</div>
+            <input id="jsonFileInput" type="file" accept=".json" class="hidden" />
+          </label>
+          <label class="drop-zone" for="txtFileInput">
+            <div style="font-family:var(--font-mono);color:var(--accent-cyan);font-weight:700;">UPLOAD .TXT FILE</div>
+            <div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Line-by-line UID:PASSWORD or UID|PASSWORD</div>
+            <input id="txtFileInput" type="file" accept=".txt" class="hidden" />
+          </label>
+        </div>
+        <div class="glass" style="padding:22px;display:flex;flex-direction:column;gap:12px;">
+          <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--accent-cyan);">DIRECT PASTE BOX (UID:PASSWORD)</div>
+          <textarea id="bulkPasteBox" rows="7" placeholder="8574375744:09D408928AF0...&#10;8574375766:BDD4AEF8C37E..."></textarea>
+          <button id="addAccountsBtn" class="btn btn-primary">ADD ACCOUNT(S) &amp; SPAWN WORKERS</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 // MANAGEMENT -->
+    <section id="sec-mgmt" class="chapter" style="border-bottom:none;">
+      <div class="chapter-kicker">08 // HEALTH &amp; RECOVERY DECK</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:24px;">
+        <h2 class="chapter-title" style="margin-bottom:0;">MANAGEMENT</h2>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button id="restartAllBtn" class="btn">RESTART ALL</button>
+          <button id="removeFailedBtn" class="btn btn-danger">REMOVE ALL FAILED</button>
+        </div>
+      </div>
+      <div class="glass table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nickname</th>
+              <th>UID</th>
+              <th>Status</th>
+              <th>Last Error / Note</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="mgmtBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    let authToken = localStorage.getItem("ags_token") || "";
+    let autoScroll = true;
+    let activeLogFilter = "all";
+    let pollTimer = null;
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      clearTimeout(t._tid);
+      t._tid = setTimeout(() => t.classList.add("hidden"), 2600);
+    }
+
+    async function api(url, opts = {}) {
+      const hdrs = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+      if (authToken) hdrs["Authorization"] = "Bearer " + authToken;
+      const res = await fetch(url, Object.assign({}, opts, { headers: hdrs, credentials: "same-origin" }));
+      if (res.status === 401) {
+        lockUI();
+        throw new Error("Unauthorized");
+      }
+      return res.json();
+    }
+
+    function unlockUI() {
+      document.getElementById("authGate").classList.add("hidden");
+      document.getElementById("appMain").classList.remove("hidden");
+      loadMaps();
+      refreshAll();
+      if (!pollTimer) pollTimer = setInterval(refreshAll, 2000);
+    }
+
+    function lockUI() {
+      authToken = "";
+      localStorage.removeItem("ags_token");
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      document.getElementById("appMain").classList.add("hidden");
+      document.getElementById("authGate").classList.remove("hidden");
+    }
+
+    // Check existing session
+    (async () => {
+      try {
+        const res = await fetch("/api/me", {
+          headers: authToken ? { "Authorization": "Bearer " + authToken } : {},
+          credentials: "same-origin"
+        });
+        if (res.ok) unlockUI();
+      } catch (_) {}
+    })();
+
+    // Login
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("loginError");
+      errEl.textContent = "";
+      const username = document.getElementById("loginUser").value.trim();
+      const password = document.getElementById("loginPass").value;
+      try {
+        const res = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+          credentials: "same-origin"
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          errEl.textContent = data.error || "Invalid credentials";
+          return;
+        }
+        authToken = data.token;
+        localStorage.setItem("ags_token", authToken);
+        unlockUI();
+      } catch (err) {
+        errEl.textContent = "Connection error";
+      }
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      try { await api("/api/logout", { method: "POST" }); } catch (_) {}
+      lockUI();
+    });
+
+    // Format uptime
+    function fmtUptime(sec) {
+      const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+      return h > 0 ? `${h}h ${m}m` : (m > 0 ? `${m}m ${s}s` : `${s}s`);
+    }
+
+    // Refresh Dashboard Data
+    async function refreshAll() {
+      try {
+        const data = await api("/api/stats");
+        if (!data.ok) return;
+
+        document.getElementById("hdrOnline").textContent = data.online_accounts ?? 0;
+        document.getElementById("hdrMatches").textContent = data.total_matches ?? 0;
+        document.getElementById("kpiOnline").textContent = data.online_accounts ?? 0;
+        document.getElementById("kpiActive").textContent = data.active_matches ?? 0;
+        document.getElementById("kpiTotalMatches").textContent = data.total_matches ?? 0;
+        document.getElementById("kpiLikes").textContent = (data.total_likes ?? 0).toLocaleString();
+
+        document.getElementById("dbLikes").textContent = (data.total_likes ?? 0).toLocaleString();
+        document.getElementById("dbMatches").textContent = (data.total_matches ?? 0).toLocaleString();
+        document.getElementById("dbExp").textContent = "+" + (data.total_gained_exp ?? 0).toLocaleString();
+        document.getElementById("dbUptime").textContent = fmtUptime(data.uptime ?? 0);
+
+        document.getElementById("accOnlineCount").textContent = data.online_accounts ?? 0;
+        document.getElementById("accTotalCount").textContent = data.total_accounts ?? 0;
+
+        renderAccounts(data.accounts || []);
+        renderHistory(data.accounts || []);
+        renderManagement(data.accounts || []);
+
+        const logRes = await api("/api/logs");
+        if (logRes.ok) renderLogs(logRes.logs || []);
+      } catch (_) {}
+    }
+
+    function renderLogs(logs) {
+      const body = document.getElementById("consoleBody");
+      const filtered = activeLogFilter === "all" ? logs : logs.filter(l => l.level === activeLogFilter);
+      const badgeMap = { info: "╭─◈ INFO", success: "╰─◈ OK", warning: "╰─⚠ WARN", error: "╰─✖ ERR", match: "★ MATCH" };
+      body.innerHTML = filtered.map(l => {
+        const lvl = esc(l.level || "info");
+        return `<div class="log-line lvl-${lvl}"><span class="log-ts">${esc(l.time || "")}</span><span class="log-badge">${badgeMap[lvl] || "INFO"}</span><span>${esc(l.message || l.msg || "")}</span></div>`;
+      }).join("");
+      if (autoScroll) body.scrollTop = body.scrollHeight;
+    }
+
+    let cachedAccountsList = [];
+    document.getElementById("accSearchInput")?.addEventListener("input", () => renderAccounts(cachedAccountsList));
+
+    function renderAccounts(accounts) {
+      cachedAccountsList = accounts || [];
+      const searchingCnt = cachedAccountsList.filter(a => a.status === "SEARCHING").length;
+      const inMatchCnt = cachedAccountsList.filter(a => a.status === "IN_MATCH").length;
+      const sEl = document.getElementById("accSearchingCount");
+      const mEl = document.getElementById("accInMatchCount");
+      if (sEl) sEl.textContent = searchingCnt;
+      if (mEl) mEl.textContent = inMatchCnt;
+
+      const q = (document.getElementById("accSearchInput")?.value || "").trim().toLowerCase();
+      const list = q
+        ? cachedAccountsList.filter(a => String(a.nickname || "").toLowerCase().includes(q) || String(a.uid || "").includes(q))
+        : cachedAccountsList;
+
+      const grid = document.getElementById("accountsGrid");
+      if (!list.length) {
+        grid.innerHTML = `<div style="padding:20px;color:var(--text-muted);font-family:var(--font-mono);font-size:0.8rem;">No matching accounts found.</div>`;
+        return;
+      }
+      grid.innerHTML = list.map(a => `
+        <div class="acc-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
+            <strong style="font-size:0.95rem;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.nickname || ("Player_" + a.uid))}</strong>
+            <span class="pill pill-${esc(a.status)}">${esc(a.status)}</span>
+          </div>
+          <div style="font-family:var(--font-mono);font-size:0.74rem;color:var(--text-muted);display:flex;flex-direction:column;gap:4px;">
+            <div>UID: <span class="copy-uid" data-uid="${esc(a.uid)}" style="color:var(--accent-cyan);cursor:pointer;text-decoration:underline;">${esc(a.uid)}</span> &bull; LVL ${esc(a.level)}</div>
+            <div>Map Slot: <span style="color:#fff;">Section ${esc(a.current_map_index || 1)}</span> &bull; Matches: <span style="color:#4ade80;">${esc(a.matches_played || 0)}</span></div>
+            <div>Likes: ${esc(a.likes || 0)} &bull; EXP: +${esc(a.gained_exp || 0)}</div>
+          </div>
+        </div>
+      `).join("");
+      grid.querySelectorAll(".copy-uid").forEach(el => {
+        el.addEventListener("click", () => {
+          navigator.clipboard?.writeText(el.dataset.uid);
+          showToast("Copied UID: " + el.dataset.uid);
+        });
+      });
+    }
+
+    function renderHistory(accounts) {
+      const tbody = document.getElementById("historyBody");
+      tbody.innerHTML = accounts.map(a => {
+        const h = a.map_history || {};
+        const cols = Array.from({ length: 10 }, (_, i) => `<td>${esc(h[String(i + 1)] || 0)}</td>`).join("");
+        return `<tr><td>${esc(a.nickname)}</td><td style="color:var(--accent-cyan);">${esc(a.uid)}</td><td><strong>${esc(a.matches_played || 0)}</strong></td>${cols}</tr>`;
+      }).join("");
+    }
+
+    function renderManagement(accounts) {
+      const tbody = document.getElementById("mgmtBody");
+      const sorted = [...accounts].sort((a, b) => {
+        const bad = (s) => (s === "ERROR" || s === "FAILED" || s === "OFFLINE") ? 0 : 1;
+        return bad(a.status) - bad(b.status);
+      });
+      tbody.innerHTML = sorted.map(a => `
+        <tr>
+          <td>${esc(a.nickname)}</td>
+          <td style="color:var(--accent-cyan);">${esc(a.uid)}</td>
+          <td><span class="pill pill-${esc(a.status)}">${esc(a.status)}</span></td>
+          <td style="color:#fca5a5;">${esc(a.last_error || "Healthy")}</td>
+          <td style="display:flex;gap:8px;">
+            <button class="btn btn-sm" onclick="restartAccount('${esc(a.uid)}')">RESTART</button>
+            <button class="btn btn-sm btn-danger" onclick="deleteAccount('${esc(a.uid)}')">REMOVE</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    window.restartAccount = async (uid) => {
+      await api("/api/account/restart", { method: "POST", body: JSON.stringify({ uid }) });
+      showToast("Restarted worker " + uid);
+      refreshAll();
+    };
+
+    window.deleteAccount = async (uid) => {
+      await api("/api/account/delete", { method: "POST", body: JSON.stringify({ uid }) });
+      showToast("Permanently removed " + uid);
+      refreshAll();
+    };
+
+    document.getElementById("restartAllBtn").addEventListener("click", async () => {
+      const res = await api("/api/accounts/restart-all", { method: "POST" });
+      showToast(`Restarted ${res.restarted || 0} account(s)`);
+      refreshAll();
+    });
+
+    document.getElementById("removeFailedBtn").addEventListener("click", async () => {
+      const res = await api("/api/accounts/remove-failed", { method: "POST" });
+      showToast(`Purged ${res.removed || 0} failed account(s)`);
+      refreshAll();
+    });
+
+    // Maps (10 slots)
+    async function loadMaps() {
+      try {
+        const res = await api("/api/maps");
+        const maps = res.maps || [];
+        const grid = document.getElementById("mapSlotsGrid");
+        grid.innerHTML = Array.from({ length: 10 }, (_, i) => `
+          <div class="map-slot">
+            <span class="map-slot-num">MAP ${String(i + 1).padStart(2, "0")}</span>
+            <input class="input map-input" data-slot="${i}" value="${esc(maps[i] || "")}" placeholder="#FREEFIRE..." />
+          </div>
+        `).join("");
+      } catch (_) {}
+    }
+
+    document.getElementById("saveMapsBtn").addEventListener("click", async () => {
+      const inputs = Array.from(document.querySelectorAll(".map-input"));
+      const maps = inputs.map(i => i.value.trim()).filter(Boolean);
+      const res = await api("/api/maps", { method: "POST", body: JSON.stringify({ maps }) });
+      if (res.ok) {
+        showToast(`Saved ${res.maps.length} map(s) to rotation queue`);
+        loadMaps();
+      } else {
+        showToast(res.error || "Failed to save maps");
+      }
+    });
+
+    // Account Importer
+    async function submitBulkAccounts(list) {
+      if (!list.length) return showToast("No valid accounts found");
+      const res = await api("/api/accounts/bulk", { method: "POST", body: JSON.stringify({ accounts: list }) });
+      showToast(`Added ${res.added || 0} account(s) & started workers`);
+      refreshAll();
+    }
+
+    function parseTextLines(text) {
+      return text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(line => {
+        if (line.toUpperCase().startsWith("TOKEN:")) {
+          const tok = line.slice(6).trim();
+          return tok ? { token: tok } : null;
+        }
+        const sep = line.includes(":") ? ":" : (line.includes("|") ? "|" : null);
+        if (!sep) return null;
+        const [uid, password] = line.split(sep, 2);
+        return (uid && password) ? { uid: uid.trim(), password: password.trim() } : null;
+      }).filter(Boolean);
+    }
+
+    document.getElementById("addAccountsBtn").addEventListener("click", async () => {
+      const box = document.getElementById("bulkPasteBox");
+      const list = parseTextLines(box.value);
+      await submitBulkAccounts(list);
+      box.value = "";
+    });
+
+    document.getElementById("txtFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const text = await file.text();
+      await submitBulkAccounts(parseTextLines(text));
+      e.target.value = "";
+    });
+
+    document.getElementById("jsonFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (Array.isArray(parsed)) await submitBulkAccounts(parsed);
+        else showToast("JSON must be an array");
+      } catch (_) { showToast("Invalid JSON file"); }
+      e.target.value = "";
+    });
+
+    // Console Controls
+    document.querySelectorAll(".log-filter").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".log-filter").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeLogFilter = btn.dataset.lvl;
+        refreshAll();
+      });
+    });
+
+    document.getElementById("toggleAutoScroll").addEventListener("click", (e) => {
+      autoScroll = !autoScroll;
+      e.target.textContent = "AUTO-SCROLL: " + (autoScroll ? "ON" : "OFF");
+    });
+
+    document.getElementById("clearConsoleBtn").addEventListener("click", () => {
+      document.getElementById("consoleBody").innerHTML = "";
+    });
+
+    // IntersectionObserver for smooth reveal + active chapter tracking (andreysol.in style)
+    const chapters = document.querySelectorAll("section.chapter");
+    const navLinks = document.querySelectorAll(".chapter-link");
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("visible");
+          navLinks.forEach(l => l.classList.toggle("active", l.dataset.target === entry.target.id));
+        }
+      });
+    }, { threshold: 0.22 });
+    chapters.forEach(c => observer.observe(c));
+
+    // Interactive Cyber-Panda eye tracking (60fps rAF)
+    const pandaEyes = document.getElementById("pandaEyes");
+    let targetX = 0, targetY = 0, curX = 0, curY = 0;
+    window.addEventListener("mousemove", (e) => {
+      targetX = ((e.clientX / window.innerWidth) - 0.5) * 10;
+      targetY = ((e.clientY / window.innerHeight) - 0.5) * 6;
+    });
+    function animatePanda() {
+      curX += (targetX - curX) * 0.12;
+      curY += (targetY - curY) * 0.12;
+      if (pandaEyes) pandaEyes.setAttribute("transform", `translate(${curX.toFixed(2)}, ${curY.toFixed(2)})`);
+      requestAnimationFrame(animatePanda);
+    }
+    requestAnimationFrame(animatePanda);
+  </script>
+</body>
+</html>
