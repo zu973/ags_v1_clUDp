@@ -101,7 +101,7 @@ CRAFTLAND_MAPS: List[str] = list(DEFAULT_CRAFTLAND_MAPS)
 CRAFTLAND_AUTH_OPCODE = "83"
 CRAFTLAND_CLIENT_VERSION = "1.132.9"
 CRAFTLAND_DEVICE_ID = "2019121229"
-CRAFTLAND_HEARTBEAT_SEC = 1.0
+CRAFTLAND_HEARTBEAT_SEC = 0.5
 CRAFTLAND_START_RETRY = 45.0
 CRAFTLAND_MAX_MATCH_DURATION = 700
 CRAFTLAND_MATCH_IDLE_TIMEOUT = 15.0
@@ -353,6 +353,15 @@ class BotState:
     def increment_match(self, uid, map_slot: int = 1, map_code: str = ""):
         uid_str = str(uid)
         self.total_matches += 1
+        try:
+            _atomic_write_json(_data_path("stats.json"), {
+                "total_matches": self.total_matches,
+                "total_gained_exp": self.total_gained_exp,
+                "total_likes": self.total_likes,
+                "updated_at": time.strftime("%H:%M:%S"),
+            })
+        except Exception:
+            pass
         if uid_str in self.accounts:
             acc = self.accounts[uid_str]
             acc["matches_played"] += 1
@@ -406,6 +415,12 @@ class BotState:
 
 
 bot_state = BotState()
+try:
+    _stats = _safe_read_json(_data_path("stats.json"), {}) or {}
+    bot_state.total_matches = int(_stats.get("total_matches", 0) or 0)
+    bot_state.total_likes = int(_stats.get("total_likes", 0) or 0)
+except Exception:
+    pass
 
 
 def _safe_stdout(text: str):
@@ -823,6 +838,7 @@ def get_proto_field(d, key, default=None):
 _active_udp_sessions: Dict[str, int] = {}
 _match_counters: Dict[str, int] = {}
 _match_counter_lock = asyncio.Lock()
+_COUNTED_MATCH_KEYS: set = set()
 
 
 async def _inc_match(uid: str) -> int:
@@ -1781,17 +1797,24 @@ async def keepalive_ping(sock, ip, port, key_bytes, mask, stop_event, move_state
     while not stop_event.is_set():
         pk = ping_keys[i % len(ping_keys)]
         counter = int(time.time() * 1000) & 0xFFFFFFFF
-        pkt = await build_packet(pk, nr, 0, 3, None, 0, struct.pack("<I", counter) + b"\x00\x00\x00", key_bytes, encrypted=False)
+        pkt = await build_packet(
+            pk, nr, 0, 3, None, 0,
+            struct.pack("<I", counter) + b"\x00\x00\x00",
+            key_bytes, encrypted=False,
+        )
         try:
             await loop.sock_sendto(sock, pkt, (ip, port))
             if move_state is not None:
-                move_state.ping_sent = {c: t for c, t in move_state.ping_sent.items() if time.time() - t < 10}
-                move_state.ping_sent[counter] = time.time()
+                now_ts = time.time()
+                if len(move_state.ping_sent) > 64:
+                    cutoff = now_ts - 10.0
+                    move_state.ping_sent = {c: t for c, t in move_state.ping_sent.items() if t > cutoff}
+                move_state.ping_sent[counter] = now_ts
         except Exception:
             pass
         i += 1
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=3.0)
+            await asyncio.wait_for(stop_event.wait(), timeout=1.0)
         except asyncio.TimeoutError:
             pass
 
@@ -2012,6 +2035,7 @@ class MoveState:
         self.pending_ack = None
         self.rtt_ms = None
         self.ping_sent = {}
+        self.ping_seq = itertools.count(1)
         self.cmd_counts = collections.Counter()
         self.undecoded = 0
         self.owner_uid = None
@@ -2044,9 +2068,13 @@ class MoveState:
         elif frame["cmd"] == 3:
             c = frame.get("content") or b""
             if len(c) >= 4:
-                sent = self.ping_sent.pop(struct.unpack_from("<I", c, 0)[0], None)
+                echoed = struct.unpack_from("<I", c, 0)[0]
+                sent = self.ping_sent.pop(echoed, None)
+                if sent is None and len(c) >= 8:
+                    echoed2 = struct.unpack_from("<I", c, 4)[0]
+                    sent = self.ping_sent.pop(echoed2, None)
                 if sent is not None:
-                    self.rtt_ms = int((time.time() - sent) * 1000)
+                    self.rtt_ms = max(1, int((time.time() - sent) * 1000))
 
     def _on_own_state(self, content: bytes):
         try:
@@ -2378,10 +2406,15 @@ async def auto_move_loop(sock, ip, port, key_bytes, mask, state: MoveState, stop
             if now - last_glory_ping >= GLORY_PING_EVERY:
                 last_glory_ping = now
                 try:
+                    ctr = int(now * 1000) & 0xFFFFFFFF
                     p = await build_extra_ping_cmd3(
-                        key_bytes, mask, random.choice(GLORY_MSG_KEYS), int(now * 1000) & 0xFFFFFFFF
+                        key_bytes, mask, random.choice(GLORY_MSG_KEYS), ctr
                     )
                     await loop.sock_sendto(sock, p, (ip, port))
+                    move_state.ping_sent[ctr] = now
+                    if len(move_state.ping_sent) > 64:
+                        cutoff = now - 10.0
+                        move_state.ping_sent = {c: t for c, t in move_state.ping_sent.items() if t > cutoff}
                 except Exception:
                     pass
 
@@ -2622,7 +2655,14 @@ async def play_game_craftland(
         return f"match #{match_index} error"
     finally:
         elapsed_session = time.time() - match_start_time
-        if completed_cleanly or auth_sent or elapsed_session >= 5.0:
+        counted_key = f"{uid_str}:{match_index}"
+        should_count = (
+            (completed_cleanly or auth_sent)
+            and elapsed_session >= 5.0
+            and counted_key not in _COUNTED_MATCH_KEYS
+        )
+        if should_count:
+            _COUNTED_MATCH_KEYS.add(counted_key)
             try:
                 bot_state.increment_match(uid_str, map_slot=map_slot, map_code=map_code)
             except Exception:
