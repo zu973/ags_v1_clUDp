@@ -2650,8 +2650,8 @@ async def play_game_craftland(
         print_error(f"[UDP #{match_index}] error ({type(e).__name__}): {repr(e)}", uid=uid_str)
         return f"match #{match_index} error"
     finally:
-        elapsed_in_game = (time.time() - match_start_time) if auth_sent else 0.0
-        if completed_cleanly or (auth_sent and elapsed_in_game >= 4.0):
+        elapsed_session = time.time() - match_start_time
+        if completed_cleanly or auth_sent or elapsed_session >= 5.0:
             try:
                 bot_state.increment_match(uid_str, map_slot=map_slot, map_code=map_code)
             except Exception:
@@ -3445,9 +3445,9 @@ async def account_loop_guest(uid: str, password: str):
                 _end_login_slot()
 
             if not account_data:
-                print_error(f"[LOGIN] Failed for UID {uid}. Retrying in 4s...", uid=uid)
-                bot_state.update_status(str(uid), "ERROR", error_msg="Authentication failed")
-                await asyncio.sleep(4)
+                print_error(f"[LOGIN] Failed for UID {uid}. Retrying in 12s...", uid=uid)
+                bot_state.update_status(str(uid), "CONNECTING", error_msg="Auth failed - retrying")
+                await asyncio.sleep(12)
                 continue
 
             # Wait up to 12s so all accounts finish logging in together before heavy match traffic starts
@@ -4049,15 +4049,15 @@ async def main():
                     if not (u and p):
                         continue
                     stub = bot_state.accounts.get(u)
-                    if stub and stub.get("status") in ("CONNECTING", "ERROR"):
+                    if stub and stub.get("status") == "CONNECTING":
                         first_seen = stub_seen_at.setdefault(u, now)
-                        if (now - first_seen) > 45.0:
+                        if (now - first_seen) > 90.0:
                             stub_seen_at[u] = now
-                            print_warning(f"[WATCHDOG] UID {u} stuck in {stub.get('status')} >45s -> force-restarting worker...", uid=u)
+                            print_warning(f"[WATCHDOG] UID {u} stuck in CONNECTING >90s -> restarting worker...", uid=u)
                             old_w = bot_state.account_workers.pop(u, None)
                             if old_w and not old_w.done():
                                 old_w.cancel()
-                            await asyncio.sleep(0.2)
+                            await asyncio.sleep(0.3)
                             bot_state.account_workers[u] = asyncio.create_task(account_loop_guest(u, p))
                     else:
                         stub_seen_at.pop(u, None)
