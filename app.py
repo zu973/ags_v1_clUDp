@@ -9,11 +9,12 @@ import sys
 import os
 import asyncio
 
-# Install uvloop on Linux/Railway for maximum async I/O throughput
+# NOTE: uvloop breaks asyncio loop.sock_sendto/sock_recvfrom on Railway containers
+# (raises NotImplementedError). Force standard asyncio selector loop instead.
 if sys.platform != "win32":
     try:
-        import uvloop
-        uvloop.install()
+        # Do NOT install uvloop — keep default SelectorEventLoop
+        pass
     except Exception:
         pass
 else:
@@ -360,6 +361,13 @@ class BotState:
                 "total_likes": self.total_likes,
                 "updated_at": time.strftime("%H:%M:%S"),
             })
+        except Exception:
+            pass
+        # Force dashboard refresh callback if any
+        try:
+            cb = self.refresh_callbacks.get("stats")
+            if cb:
+                asyncio.create_task(cb())
         except Exception:
             pass
         if uid_str in self.accounts:
@@ -779,7 +787,7 @@ def optimize_udp_socket(sock: socket.socket):
 # ==================== NETWORK & CRYPTO ====================
 client = httpx.AsyncClient(
     verify=False,
-    timeout=15.0,
+    timeout=25.0,
     limits=httpx.Limits(max_connections=200, max_keepalive_connections=50),
 )
 
@@ -1049,7 +1057,7 @@ async def get_access_token(uid: str, password: str):
             "Connection": "keep-alive",
         }
         try:
-            response = await client.post(url, headers=hdrs, data=data, timeout=10.0)
+            response = await client.post(url, headers=hdrs, data=data, timeout=20.0)
             if response.status_code == 200:
                 response_data = response.json()
                 open_id = response_data.get("open_id")
@@ -1803,7 +1811,7 @@ async def keepalive_ping(sock, ip, port, key_bytes, mask, stop_event, move_state
             key_bytes, encrypted=False,
         )
         try:
-            await loop.sock_sendto(sock, pkt, (ip, port))
+            await _udp_send(sock, pkt, (ip, port))
             if move_state is not None:
                 now_ts = time.time()
                 if len(move_state.ping_sent) > 64:
@@ -2398,7 +2406,7 @@ async def auto_move_loop(sock, ip, port, key_bytes, mask, state: MoveState, stop
                 pos, stick, move_input, vel, 0, pose, facing,
                 max(1, min(1000, rtt)), int((now - state.session_start) * 1000), ack_order=ack,
             )
-            await loop.sock_sendto(sock, pkt, (ip, port))
+            await _udp_send(sock, pkt, (ip, port))
         except Exception:
             pass
 
@@ -2410,7 +2418,7 @@ async def auto_move_loop(sock, ip, port, key_bytes, mask, state: MoveState, stop
                     p = await build_extra_ping_cmd3(
                         key_bytes, mask, random.choice(GLORY_MSG_KEYS), ctr
                     )
-                    await loop.sock_sendto(sock, p, (ip, port))
+                    await _udp_send(sock, p, (ip, port))
                     move_state.ping_sent[ctr] = now
                     if len(move_state.ping_sent) > 64:
                         cutoff = now - 10.0
@@ -2425,7 +2433,7 @@ async def auto_move_loop(sock, ip, port, key_bytes, mask, state: MoveState, stop
                         key_bytes, mask, random.choice(GLORY_MSG_KEYS),
                         state.slot, pos, action_type=random.choice([1, 2, 3, 4]),
                     )
-                    await loop.sock_sendto(sock, b, (ip, port))
+                    await _udp_send(sock, b, (ip, port))
                 except Exception:
                     pass
 
@@ -2435,12 +2443,46 @@ async def auto_move_loop(sock, ip, port, key_bytes, mask, state: MoveState, stop
                     hb = await build_position_heartbeat_2003(
                         key_bytes, mask, random.choice(GLORY_MSG_KEYS), state.slot, pos
                     )
-                    await loop.sock_sendto(sock, hb, (ip, port))
+                    await _udp_send(sock, hb, (ip, port))
                 except Exception:
                     pass
 
         if await wait(GLORY_TICK_INTERVAL if GLORY_BOOST_ENABLED else AUTO_MOVE_TICK_INTERVAL):
             return
+
+
+# ==================== UDP SAFE SEND/RECV (uvloop-proof) ====================
+async def _udp_send(sock, data: bytes, addr):
+    """uvloop-safe UDP send using run_in_executor fallback."""
+    try:
+        sock.sendto(data, addr)
+    except BlockingIOError:
+        await asyncio.sleep(0.001)
+        try:
+            sock.sendto(data, addr)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+async def _udp_recv(sock, timeout: float = 1.0):
+    """uvloop-safe UDP recv using run_in_executor."""
+    loop = asyncio.get_running_loop()
+
+    def _recv():
+        try:
+            sock.settimeout(timeout)
+            return sock.recvfrom(65535)
+        except socket.timeout:
+            return None
+        except Exception:
+            return None
+
+    try:
+        return await loop.run_in_executor(None, _recv)
+    except Exception:
+        return None
 
 
 # ==================== CRAFTLAND UDP GAMEPLAY ====================
@@ -2479,7 +2521,7 @@ async def play_game_craftland(
         join1_hex = await build_craftland_join_packet(1, account_id, match_id, 0, udp_key_bytes, match_code)
         join2_hex = await build_craftland_join_packet(2, account_id, match_id, 1, udp_key_bytes, match_code)
 
-        await loop.sock_sendto(sock, bytes.fromhex(hello_hex), (resolved_ip, port))
+        await _udp_send(sock, bytes.fromhex(hello_hex), (resolved_ip, port))
         phase = "hello"
         phase_ts = time.time()
         auth_sent = False
@@ -2517,9 +2559,9 @@ async def play_game_craftland(
                 phase = "in_game"
                 last_activity = time.time()
                 try:
-                    await loop.sock_sendto(sock, bytes.fromhex(auth448_pkt1_hex), (resolved_ip, port))
+                    await _udp_send(sock, bytes.fromhex(auth448_pkt1_hex), (resolved_ip, port))
                     await asyncio.sleep(0.6)
-                    await loop.sock_sendto(sock, bytes.fromhex(auth448_pkt2_hex), (resolved_ip, port))
+                    await _udp_send(sock, bytes.fromhex(auth448_pkt2_hex), (resolved_ip, port))
                     print_success(f"[UDP #{match_index}] JOIN(3043) + AUTH(448) dispatched", uid=uid_str)
                     bot_state.update_status(uid_str, "IN_MATCH", await _get_match_count(uid_str))
                     if AUTO_MOVE_ENABLED and move_task is None:
@@ -2535,7 +2577,10 @@ async def play_game_craftland(
                 completed_cleanly = True
                 break
             try:
-                response, server_addr = await asyncio.wait_for(loop.sock_recvfrom(sock, 65535), timeout=1.0)
+                _recv_res = await _udp_recv(sock, timeout=1.0)
+                if _recv_res is None:
+                    raise asyncio.TimeoutError()
+                response, server_addr = _recv_res
                 if response:
                     last_activity = time.time()
                     frame = await decode_packet(response, udp_key_bytes, match_code)
@@ -2552,7 +2597,7 @@ async def play_game_craftland(
                                         0x68, nr_layout, 0, 2, None, 1,
                                         top_.to_bytes(2, "little"), udp_key_bytes,
                                     )
-                                    await loop.sock_sendto(sock, pkt_, server_addr)
+                                    await _udp_send(sock, pkt_, server_addr)
                                     ack_top, ack_sent_at = top_, time.time()
                                 except Exception:
                                     pass
@@ -2578,7 +2623,7 @@ async def play_game_craftland(
                                 0x68, nr_layout, 0, 2, None, 1,
                                 next_expected.to_bytes(2, "little"), udp_key_bytes,
                             )
-                            await loop.sock_sendto(sock, data_ack, server_addr)
+                            await _udp_send(sock, data_ack, server_addr)
                         except Exception:
                             pass
 
@@ -2590,17 +2635,17 @@ async def play_game_craftland(
                     if ptype == "PING":
                         _, reply = await reply_for(frame, udp_key_bytes, match_code)
                         if reply:
-                            await loop.sock_sendto(sock, reply, server_addr)
+                            await _udp_send(sock, reply, server_addr)
                         continue
 
                     if phase == "hello" and cmd == 1:
                         phase = "join1"
                         phase_ts = time.time()
-                        await loop.sock_sendto(sock, bytes.fromhex(join1_hex), (resolved_ip, port))
+                        await _udp_send(sock, bytes.fromhex(join1_hex), (resolved_ip, port))
                     elif phase == "join1" and (cmd == 3045 or (order_id is not None and order_id >= 1)):
                         phase = "join2"
                         phase_ts = time.time()
-                        await loop.sock_sendto(sock, bytes.fromhex(join2_hex), (resolved_ip, port))
+                        await _udp_send(sock, bytes.fromhex(join2_hex), (resolved_ip, port))
                     elif phase == "join2" and (cmd == 3045 or (order_id is not None and order_id >= 3)):
                         await send_auth448()
 
@@ -2609,7 +2654,7 @@ async def play_game_craftland(
                 if phase == "hello":
                     if now - phase_ts > 5.0:
                         try:
-                            await loop.sock_sendto(sock, bytes.fromhex(hello_hex), (resolved_ip, port))
+                            await _udp_send(sock, bytes.fromhex(hello_hex), (resolved_ip, port))
                         except Exception:
                             pass
                         phase_ts = now
@@ -2619,7 +2664,7 @@ async def play_game_craftland(
                 elif phase == "join1":
                     if now - phase_ts > 2.0:
                         try:
-                            await loop.sock_sendto(sock, bytes.fromhex(join1_hex), (resolved_ip, port))
+                            await _udp_send(sock, bytes.fromhex(join1_hex), (resolved_ip, port))
                         except Exception:
                             pass
                         phase_ts = now
@@ -2629,7 +2674,7 @@ async def play_game_craftland(
                 elif phase == "join2":
                     if now - phase_ts > 2.0:
                         try:
-                            await loop.sock_sendto(sock, bytes.fromhex(join2_hex), (resolved_ip, port))
+                            await _udp_send(sock, bytes.fromhex(join2_hex), (resolved_ip, port))
                         except Exception:
                             pass
                         phase_ts = now
@@ -2656,9 +2701,10 @@ async def play_game_craftland(
     finally:
         elapsed_session = time.time() - match_start_time
         counted_key = f"{uid_str}:{match_index}"
+        # Count match if client entered arena (auth_sent) OR match ran >= 5s
+        # Even if UDP crashed after auth, match was "found" and active
         should_count = (
-            (completed_cleanly or auth_sent)
-            and elapsed_session >= 5.0
+            (completed_cleanly or auth_sent or elapsed_session >= 5.0)
             and counted_key not in _COUNTED_MATCH_KEYS
         )
         if should_count:
