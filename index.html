@@ -327,6 +327,8 @@
   </style>
 </head>
 <body>
+```html
+<!-- Top control bar handled cleanly by single Golden Bar below -->
 
   <!-- STRICT AUTH GATE -->
   <div id="authGate" class="auth-gate">
@@ -929,5 +931,157 @@
     }
     requestAnimationFrame(animatePanda);
   </script>
+```html
+<!-- ==================== AGS GOLDEN CONTROL BAR (SINGLE CLEAN INSTANCE) ==================== -->
+<style>
+#agsGoldenBar {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  padding: 6px 12px;
+  background: transparent;
+  backdrop-filter: none;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 999px;
+  box-shadow: 0 0 16px rgba(0, 163, 255, 0.16);
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+}
+#agsGoldenBar::-webkit-scrollbar { height: 0; }
+#agsGoldenBar .ags-ctrl-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #7dd3fc;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 999px;
+  background: rgba(9, 21, 43, 0.32);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  transition: all 0.22s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 0 10px rgba(0, 163, 255, 0.22), inset 0 0 8px rgba(56, 189, 248, 0.08);
+  text-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+#agsGoldenBar .ags-ctrl-btn:hover {
+  background: rgba(0, 163, 255, 0.22);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+  transform: translateY(-1px);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55), inset 0 0 12px rgba(56, 189, 248, 0.18);
+  text-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+}
+#agsGoldenBar .ags-ctrl-btn:disabled { opacity: 0.55; cursor: wait; }
+#agsGoldenBar .ags-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 8px #38bdf8, 0 0 14px #00a3ff;
+}
+#agsGoldenBar .ags-ctrl-danger {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(248, 113, 113, 0.5);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.22);
+  text-shadow: 0 0 8px rgba(248, 113, 113, 0.5);
+}
+#agsGoldenBar .ags-ctrl-danger:hover {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: #f87171;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(248, 113, 113, 0.5);
+}
+#agsGoldenBar .ags-ctrl-danger .ags-dot {
+  background: #f87171;
+  box-shadow: 0 0 8px #ef4444;
+}
+main { padding-top: 122px !important; }
+@media (max-width: 1180px) {
+  #agsGoldenBar { top: 74px; padding: 6px 10px; gap: 6px; }
+  #agsGoldenBar .ags-ctrl-btn { padding: 5px 10px; font-size: 9.5px; }
+}
+</style>
+
+<script>
+(function(){
+  const ITEMS = [
+    { a:'clear-token',   label:'CLEAR TOKEN',         cls:'',                cnf:'Clear token_cache.json?' },
+    { a:'clear-devices', label:'CLEAR DEVICES',       cls:'',                cnf:'Clear devices.json?' },
+    { a:'offline-all',   label:'OFF LINE ALL',        cls:'',                cnf:'OFF LINE ALL accounts? All workers will stop.' },
+    { a:'start-again',   label:'START AGAIN',         cls:'',                cnf:'START AGAIN all workers?' },
+    { a:'remove-all',    label:'REMOVE ALL ACCOUNTS', cls:'ags-ctrl-danger', cnf:'⚠️ REMOVE ALL ACCOUNTS? This deletes accounts.json, token_cache.json, devices.json and stops system. Continue?' }
+  ];
+  const URLS = {
+    'clear-token':   '/api/control/clear-token',
+    'clear-devices': '/api/control/clear-devices',
+    'offline-all':   '/api/control/offline-all',
+    'start-again':   '/api/control/start-again',
+    'remove-all':    '/api/control/remove-all-accounts'
+  };
+
+  function buildBar(){
+    // Remove any leftover duplicate bars first
+    document.querySelectorAll('#agsControlBar, #agsGoldenBar').forEach(el => el.remove());
+
+    const bar = document.createElement('div');
+    bar.id = 'agsGoldenBar';
+    ITEMS.forEach(it => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ags-ctrl-btn ' + it.cls;
+      b.dataset.action = it.a;
+      b.innerHTML = '<span class="ags-dot"></span>' + it.label;
+      bar.appendChild(b);
+    });
+    document.body.appendChild(bar);
+
+    bar.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.ags-ctrl-btn');
+      if (!btn) return;
+      const cfg = ITEMS.find(x => x.a === btn.dataset.action);
+      if (!cfg || !confirm(cfg.cnf)) return;
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="ags-dot"></span>WORKING...';
+      try {
+        const res = await fetch(URLS[cfg.a], {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin'
+        });
+        const data = await res.json().catch(() => ({ ok: res.ok }));
+        btn.innerHTML = (res.ok && data.ok)
+          ? '<span class="ags-dot"></span>✔ DONE'
+          : '<span class="ags-dot"></span>✖ FAILED';
+      } catch (_) {
+        btn.innerHTML = '<span class="ags-dot"></span>✖ ERROR';
+      }
+      setTimeout(() => { btn.innerHTML = orig; btn.disabled = false; }, 1700);
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', buildBar);
+  } else {
+    buildBar();
+  }
+})();
+</script>
 </body>
 </html>
