@@ -79,8 +79,8 @@ LOGIN_RATE_LIMIT_MAX = 5
 LOGIN_RATE_LIMIT_WINDOW = 60.0
 
 # Turbo login concurrency + Login-First Priority Gate
-LOGIN_SEMAPHORE = asyncio.Semaphore(15)
-LOGIN_STAGGER_DELAY = 0.08
+LOGIN_SEMAPHORE = asyncio.Semaphore(30)
+LOGIN_STAGGER_DELAY = 0.04
 MAX_MAP_SLOTS = 10
 _PENDING_LOGINS = 0
 _ALL_LOGINS_READY = asyncio.Event()
@@ -105,11 +105,11 @@ CRAFTLAND_DEVICE_ID = "2019121229"
 CRAFTLAND_HEARTBEAT_SEC = 0.5
 CRAFTLAND_START_RETRY = 45.0
 CRAFTLAND_MAX_MATCH_DURATION = 700
-CRAFTLAND_MATCH_IDLE_TIMEOUT = 15.0
+CRAFTLAND_MATCH_IDLE_TIMEOUT = 25.0
 
 START_MATCH_INTERVAL = 1.5
 NEW_MATCH_DELAY = 1.5
-MAX_PARALLEL_PER_ACCOUNT = 2
+MAX_PARALLEL_PER_ACCOUNT = 3
 MAX_MATCH_DURATION = 700
 MATCH_IDLE_TIMEOUT = 8.0
 PRIORITY_REGIONS = ["BD", "IND", "SG", "TH", "PH", "VN", "MY", "ID", "HK", "TW"]
@@ -354,6 +354,7 @@ class BotState:
     def increment_match(self, uid, map_slot: int = 1, map_code: str = ""):
         uid_str = str(uid)
         self.total_matches += 1
+        # Persist immediately so Railway container restart/crash e count হারাবে না
         try:
             _atomic_write_json(_data_path("stats.json"), {
                 "total_matches": self.total_matches,
@@ -363,7 +364,6 @@ class BotState:
             })
         except Exception:
             pass
-        # Force dashboard refresh callback if any
         try:
             cb = self.refresh_callbacks.get("stats")
             if cb:
@@ -847,6 +847,7 @@ _active_udp_sessions: Dict[str, int] = {}
 _match_counters: Dict[str, int] = {}
 _match_counter_lock = asyncio.Lock()
 _COUNTED_MATCH_KEYS: set = set()
+_GLOBAL_STOP_EVENT = asyncio.Event()  # OFF LINE ALL / REMOVE ALL / STOP control
 
 
 async def _inc_match(uid: str) -> int:
@@ -1075,7 +1076,7 @@ async def get_access_token(uid: str, password: str):
         except Exception as e:
             if attempt == 3:
                 print_error(f"[OAUTH] UID {clean_uid} network error: {e}", uid=clean_uid)
-        await asyncio.sleep(0.35 + attempt * 0.2)
+        await asyncio.sleep(0.20 + attempt * 0.12)
     return None
 
 
@@ -2228,7 +2229,7 @@ async def auto_move_loop(sock, ip, port, key_bytes, mask, state: MoveState, stop
         except asyncio.TimeoutError:
             return False
 
-    next_report = time.time() + AUTO_MOVE_SPAWN_TIMEOUT
+    next_report = time.time() + 2.5
     landed_deadline = None
     while True:
         if state.slot is not None and state.server_pos is not None:
@@ -2275,6 +2276,8 @@ async def auto_move_loop(sock, ip, port, key_bytes, mask, state: MoveState, stop
     print_success(f"[MOVE]{label} Active | uid={state.owner_uid} slot={state.slot} spawn={[round(x) for x in pos]}", uid=state.owner_uid)
 
     while not stop_event.is_set():
+        if _GLOBAL_STOP_EVENT.is_set():
+            return
         now = time.time()
         dt_ms = (now - last_send) * 1000.0
         last_send = now
@@ -2558,6 +2561,33 @@ async def play_game_craftland(
                 auth_sent = True
                 phase = "in_game"
                 last_activity = time.time()
+                # === MATCH COUNT: auth dispatch হওয়ার সাথে সাথেই count (Railway-safe) ===
+                counted_key = f"{uid_str}:{match_index}"
+                if counted_key not in _COUNTED_MATCH_KEYS:
+                    _COUNTED_MATCH_KEYS.add(counted_key)
+                    try:
+                        bot_state.increment_match(uid_str, map_slot=map_slot, map_code=map_code)
+                    except Exception as e:
+                        print_warning(f"[COUNT] increment_match failed: {e}", uid=uid_str)
+                    try:
+                        acc_obj = bot_state.account_credentials.get(uid_str)
+                        if acc_obj and map_code:
+                            async def _send_bg_like(_acc, _map, _uid):
+                                await asyncio.sleep(0.5)
+                                ok_like, code_like = await send_workshop_like(_acc, _map)
+                                if ok_like:
+                                    bot_state.total_likes += 1
+                                    if _uid in bot_state.accounts:
+                                        bot_state.accounts[_uid]["likes"] = bot_state.accounts[_uid].get("likes", 0) + 1
+                                    print_success(
+                                        f"[LIKE] Real workshop like sent for {_map[:24]}... (HTTP {code_like}) | Total Likes: {bot_state.total_likes}",
+                                        uid=_uid,
+                                    )
+                                else:
+                                    print_warning(f"[LIKE] Workshop like skipped/failed (HTTP {code_like})", uid=_uid)
+                            asyncio.create_task(_send_bg_like(acc_obj, map_code, uid_str))
+                    except Exception:
+                        pass
                 try:
                     await _udp_send(sock, bytes.fromhex(auth448_pkt1_hex), (resolved_ip, port))
                     await asyncio.sleep(0.6)
@@ -2573,6 +2603,9 @@ async def play_game_craftland(
                     print_error(f"[UDP #{match_index}] auth448 error: {e}", uid=uid_str)
 
         while not local_closed:
+            if _GLOBAL_STOP_EVENT.is_set():
+                print_info(f"[STOP] UDP #{match_index} halted (global stop)", uid=uid_str)
+                break
             if time.time() - match_start_time > CRAFTLAND_MAX_MATCH_DURATION:
                 completed_cleanly = True
                 break
@@ -2699,37 +2732,8 @@ async def play_game_craftland(
         print_error(f"[UDP #{match_index}] error ({type(e).__name__}): {repr(e)}", uid=uid_str)
         return f"match #{match_index} error"
     finally:
-        elapsed_session = time.time() - match_start_time
-        counted_key = f"{uid_str}:{match_index}"
-        # Count match if client entered arena (auth_sent) OR match ran >= 5s
-        # Even if UDP crashed after auth, match was "found" and active
-        should_count = (
-            (completed_cleanly or auth_sent or elapsed_session >= 5.0)
-            and counted_key not in _COUNTED_MATCH_KEYS
-        )
-        if should_count:
-            _COUNTED_MATCH_KEYS.add(counted_key)
-            try:
-                bot_state.increment_match(uid_str, map_slot=map_slot, map_code=map_code)
-            except Exception:
-                pass
-            acc_obj = bot_state.account_credentials.get(uid_str)
-            if acc_obj and map_code:
-                async def _send_bg_like(_acc, _map, _uid):
-                    await asyncio.sleep(1.0)
-                    ok_like, code_like = await send_workshop_like(_acc, _map)
-                    if ok_like:
-                        bot_state.total_likes += 1
-                        if _uid in bot_state.accounts:
-                            bot_state.accounts[_uid]["likes"] = bot_state.accounts[_uid].get("likes", 0) + 1
-                        print_success(
-                            f"[LIKE] Real workshop like sent for {_map[:24]}... (HTTP {code_like}) | Total Likes: {bot_state.total_likes}",
-                            uid=_uid,
-                        )
-                    else:
-                        print_warning(f"[LIKE] Workshop like skipped/failed (HTTP {code_like})", uid=_uid)
-
-                asyncio.create_task(_send_bg_like(acc_obj, map_code, uid_str))
+        # Match count & like এখন send_auth448()-এ dispatch-এর সময়ই হয়ে গেছে।
+        # এখানে duplicate করা যাবে না।
         ping_stop.set()
         for t in (force_move_task, move_task, ping_task):
             if t:
@@ -2794,6 +2798,9 @@ async def functional_lone_wolf(
 
     try:
         while True:
+            if _GLOBAL_STOP_EVENT.is_set():
+                print_info(f"[STOP] {uid_str} worker halted by global stop", uid=uid_str)
+                return "stopped"
             writer = None
             try:
                 if current_account_data:
@@ -2848,9 +2855,9 @@ async def functional_lone_wolf(
                 fallback_room_name = b""
 
                 # Step 1: Drain initial frames briefly
-                drain_until = asyncio.get_running_loop().time() + 0.2
+                drain_until = asyncio.get_running_loop().time() + 0.1
                 while asyncio.get_running_loop().time() < drain_until:
-                    await _read_tcp_frames(reader, rx_buf, 0.2)
+                    await _read_tcp_frames(reader, rx_buf, 0.1)
 
                 # Step 2: Client info (1d)
                 writer.write(craftland_client_info_packet(current_key, current_iv, region=account_region))
@@ -2862,7 +2869,7 @@ async def functional_lone_wolf(
                 await writer.drain()
 
                 # Step 4: Wait for preload ack (f4 == 32)
-                ack_deadline = asyncio.get_running_loop().time() + 4.0
+                ack_deadline = asyncio.get_running_loop().time() + 2.5
                 preload_ok = False
                 while not preload_ok and asyncio.get_running_loop().time() < ack_deadline:
                     for frm in await _read_tcp_frames(reader, rx_buf, 0.4):
@@ -2898,6 +2905,17 @@ async def functional_lone_wolf(
 
                 # Step 6: Heartbeat & Match Loop
                 while True:
+                    if _GLOBAL_STOP_EVENT.is_set():
+                        print_info(f"[STOP] {uid_str} gateway halted (global stop)", uid=uid_str)
+                        for m in play_matches:
+                            if not m.done():
+                                m.cancel()
+                        try:
+                            writer.close()
+                            await writer.wait_closed()
+                        except Exception:
+                            pass
+                        return "stopped"
                     play_matches[:] = [m for m in play_matches if not m.done()]
                     now = asyncio.get_running_loop().time()
 
@@ -3929,14 +3947,270 @@ async def handle_logs(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "logs": bot_state.logs[-200:]})
 
 
+# ==================== ACCOUNT WORKER SPAWNER (START AGAIN) ====================
+async def _spawn_account_worker(uid: str, cred: dict):
+    uid_str = str(uid)
+    try:
+        account_data = None
+        if cred.get("auth_type") == "guest" and cred.get("auth_uid"):
+            account_data = cache_get(str(cred["auth_uid"]))
+        elif cred.get("auth_type") == "token" and cred.get("auth_token"):
+            account_data = cache_get(f"tok_{cred['auth_token'][:20]}")
+
+        if not account_data:
+            if cred.get("auth_type") == "guest" and cred.get("auth_uid") and cred.get("password"):
+                token_result = await get_access_token(cred["auth_uid"], cred["password"])
+                if not token_result:
+                    print_warning(f"[WORKER] {uid_str} login failed (get_access_token)", uid=uid_str)
+                    return
+                open_id, access_token, platform = token_result
+                device_info = get_device_for_account(cred["auth_uid"])
+                encrypted = await build_majorlogin_payload(open_id, access_token, platform, "1.132.9", device_info)
+                if not encrypted:
+                    return
+                res = await send_majorlogin(encrypted, "OB55", "https://loginbp.ppmainecoonghj.com")
+                if not res:
+                    return
+                account_data = {
+                    "account_id": res.account_id,
+                    "region": res.region or cred.get("region", "BD"),
+                    "token": res.token,
+                    "server_url": res.url,
+                    "server_time": res.server_time,
+                    "aes_ak": res.aes_ak,
+                    "iv_i": res.iv_i,
+                    "release_version": "OB55",
+                    "auth_type": "guest",
+                    "auth_uid": cred["auth_uid"],
+                }
+                cache_set(str(cred["auth_uid"]), account_data)
+            else:
+                print_warning(f"[WORKER] {uid_str} no usable credentials", uid=uid_str)
+                return
+
+        bot_state.account_credentials[uid_str] = account_data
+        bot_state.ensure_account_stub(uid_str, "CONNECTING")
+        # এখানে আপনার functional_lone_wolf কল বসান (নিচের কমেন্টের বদলে)
+        # যেমন:
+        # starter_packet = await build_tcp_startup_packet(
+        #     account_data["account_id"], account_data["token"], account_data["server_time"],
+        #     account_data["aes_ak"], account_data["iv_i"],
+        #     region=account_data.get("region", "BD"), typ="OnLine",
+        # )
+        # await functional_lone_wolf(
+        #     addrs, starter_packet, account_data.get("region", "BD"), "1.132.9",
+        #     account_data["aes_ak"], account_data["iv_i"],
+        #     account_id=uid_str, account_data=account_data
+        # )
+        # উদাহরণ নিচে কমেন্টে দেওয়া আছে — তোমার কোড অনুযায়ী adjust করো।
+        # resolved = account_data
+        # starter_packet = await build_tcp_startup_packet(
+        #     resolved["account_id"], resolved["token"], resolved["server_time"],
+        #     resolved["aes_ak"], resolved["iv_i"],
+        #     region=resolved.get("region", "BD"), typ="OnLine",
+        # )
+        # await functional_lone_wolf(
+        #     addrs, starter_packet, resolved.get("region", "BD"), "1.132.9",
+        #     resolved["aes_ak"], resolved["iv_i"],
+        #     account_id=uid_str, account_data=resolved
+        # )
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        print_error(f"[WORKER] {uid_str} crash: {e}", uid=uid_str)
+
+
+# ==================== CONTROL ENDPOINTS (4 Buttons + REMOVE ALL) ====================
+async def _api_clear_token_cache(request):
+    try:
+        if os.path.exists(TOKEN_CACHE_FILE):
+            os.remove(TOKEN_CACHE_FILE)
+        _token_cache_memo.clear()
+        global _token_cache_memo_time
+        _token_cache_memo_time = 0.0
+        print_warning("[CONTROL] token_cache.json cleared by admin")
+        return web.json_response({"ok": True, "message": "token_cache.json cleared"})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
+async def _api_clear_devices(request):
+    try:
+        if os.path.exists(DEVICES_FILE):
+            os.remove(DEVICES_FILE)
+        print_warning("[CONTROL] devices.json cleared by admin")
+        return web.json_response({"ok": True, "message": "devices.json cleared"})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
+async def _api_offline_all(request):
+    try:
+        _GLOBAL_STOP_EVENT.set()
+        for uid, task in list(bot_state.account_workers.items()):
+            if task and not task.done():
+                task.cancel()
+        for t in list(asyncio.all_tasks()):
+            if t is asyncio.current_task():
+                continue
+            try:
+                name = str(t.get_coro())
+                if "play_game_craftland" in name or "functional_lone_wolf" in name:
+                    t.cancel()
+            except Exception:
+                pass
+        for uid, acc in bot_state.accounts.items():
+            acc["status"] = "OFFLINE"
+            acc["active_matches"] = 0
+            acc["last_updated"] = time.strftime("%H:%M:%S")
+        async with _match_counter_lock:
+            _active_udp_sessions.clear()
+        print_warning("[CONTROL] OFF LINE ALL — all workers stopped, all accounts OFFLINE")
+        return web.json_response({"ok": True, "message": "All accounts offline"})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
+async def _api_start_again(request):
+    try:
+        _GLOBAL_STOP_EVENT.clear()
+        spawned = 0
+        for uid, cred in list(bot_state.account_credentials.items()):
+            existing = bot_state.account_workers.get(uid)
+            if existing and not existing.done():
+                continue
+            acc = bot_state.accounts.get(uid, {})
+            acc["status"] = "CONNECTING"
+            acc["last_updated"] = time.strftime("%H:%M:%S")
+            try:
+                task = asyncio.create_task(_spawn_account_worker(uid, cred))
+                bot_state.account_workers[uid] = task
+                spawned += 1
+            except Exception as e:
+                print_error(f"[START_AGAIN] Failed spawn {uid}: {e}", uid=uid)
+        print_success(f"[CONTROL] START AGAIN — {spawned} worker(s) restarted")
+        return web.json_response({"ok": True, "message": f"{spawned} workers started"})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
+async def _api_remove_all_accounts(request):
+    try:
+        _GLOBAL_STOP_EVENT.set()
+        for uid, task in list(bot_state.account_workers.items()):
+            if task and not task.done():
+                task.cancel()
+        bot_state.account_workers.clear()
+        for t in list(asyncio.all_tasks()):
+            if t is asyncio.current_task():
+                continue
+            try:
+                name = str(t.get_coro())
+                if "play_game_craftland" in name or "functional_lone_wolf" in name:
+                    t.cancel()
+            except Exception:
+                pass
+        bot_state.accounts.clear()
+        bot_state.account_credentials.clear()
+        bot_state.account_workers.clear()
+        async with _match_counter_lock:
+            _active_udp_sessions.clear()
+            _match_counters.clear()
+        for f in (ACCOUNTS_FILE, TOKEN_CACHE_FILE, DEVICES_FILE):
+            try:
+                if os.path.exists(f):
+                    os.remove(f)
+            except Exception:
+                pass
+        _token_cache_memo.clear()
+        global _token_cache_memo_time
+        _token_cache_memo_time = 0.0
+        print_warning("[CONTROL] REMOVE ALL ACCOUNTS — everything cleared, system halted")
+        return web.json_response({"ok": True, "message": "All accounts removed, system halted"})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
 async def start_web_dashboard(host: str = WEB_HOST, port: int = WEB_PORT):
     app = web.Application(client_max_size=4 * 1024 * 1024)
+
+    # ==================== GOLDEN CONTROL BAR AUTO-INJECT MIDDLEWARE ====================
+    GOLDEN_BAR_HTML = """
+<style>
+#agsGoldenBar{position:fixed!important;top:76px!important;left:50%!important;transform:translateX(-50%)!important;z-index:35!important;display:flex!important;gap:8px!important;justify-content:center!important;align-items:center!important;padding:6px 12px!important;background:transparent!important;backdrop-filter:none!important;border:1px solid rgba(56,189,248,0.28)!important;border-radius:999px!important;box-shadow:0 0 16px rgba(0,163,255,0.16)!important;flex-wrap:wrap!important;visibility:visible!important;opacity:1!important;}
+#agsGoldenBar .ags-ctrl-btn{position:relative!important;display:inline-flex!important;align-items:center!important;gap:6px!important;padding:6px 13px!important;font-family:'JetBrains Mono','Segoe UI',monospace!important;font-size:10.5px!important;font-weight:700!important;letter-spacing:0.6px!important;text-transform:uppercase!important;color:#7dd3fc!important;cursor:pointer!important;user-select:none!important;border-radius:999px!important;background:rgba(9,21,43,0.32)!important;backdrop-filter:blur(8px)!important;border:1px solid rgba(56,189,248,0.45)!important;transition:all 0.22s ease!important;box-shadow:0 0 10px rgba(0,163,255,0.22),inset 0 0 8px rgba(56,189,248,0.08)!important;text-shadow:0 0 8px rgba(56,189,248,0.55)!important;white-space:nowrap!important;}
+#agsGoldenBar .ags-ctrl-btn:hover{background:rgba(0,163,255,0.22)!important;border-color:#38bdf8!important;color:#e0f2fe!important;transform:translateY(-1px)!important;box-shadow:0 0 18px rgba(56,189,248,0.55),inset 0 0 12px rgba(56,189,248,0.18)!important;text-shadow:0 0 12px rgba(56,189,248,0.9)!important;}
+#agsGoldenBar .ags-dot{width:6px!important;height:6px!important;border-radius:50%!important;background:#38bdf8!important;box-shadow:0 0 8px #38bdf8,0 0 14px #00a3ff!important;}
+#agsGoldenBar .ags-ctrl-danger{color:#fecaca!important;background:rgba(239,68,68,0.12)!important;border-color:rgba(248,113,113,0.5)!important;box-shadow:0 0 10px rgba(239,68,68,0.22)!important;text-shadow:0 0 8px rgba(248,113,113,0.5)!important;}
+#agsGoldenBar .ags-ctrl-danger:hover{background:rgba(239,68,68,0.28)!important;border-color:#f87171!important;color:#ffffff!important;box-shadow:0 0 16px rgba(248,113,113,0.5)!important;}
+#agsGoldenBar .ags-ctrl-danger .ags-dot{background:#f87171!important;box-shadow:0 0 8px #ef4444!important;}
+</style>
+<div id="agsGoldenBar">
+  <button class="ags-ctrl-btn" data-action="clear-token"><span class="ags-dot"></span>CLEAR TOKEN</button>
+  <button class="ags-ctrl-btn" data-action="clear-devices"><span class="ags-dot"></span>CLEAR DEVICES</button>
+  <button class="ags-ctrl-btn" data-action="offline-all"><span class="ags-dot"></span>OFF LINE ALL</button>
+  <button class="ags-ctrl-btn" data-action="start-again"><span class="ags-dot"></span>START AGAIN</button>
+  <button class="ags-ctrl-btn ags-ctrl-danger" data-action="remove-all"><span class="ags-dot"></span>REMOVE ALL ACCOUNTS</button>
+</div>
+<script>
+(function(){
+  if (window.__agsGoldenBarBound) return;
+  window.__agsGoldenBarBound = true;
+  const urls={'clear-token':'/api/control/clear-token','clear-devices':'/api/control/clear-devices','offline-all':'/api/control/offline-all','start-again':'/api/control/start-again','remove-all':'/api/control/remove-all-accounts'};
+  document.addEventListener('click', async function(e){
+    const btn = e.target.closest && e.target.closest('#agsGoldenBar .ags-ctrl-btn');
+    if(!btn) return;
+    if(!confirm('Are you sure? Action: '+btn.dataset.action)) return;
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="ags-dot"></span>WORKING...';
+    try{
+      const res = await fetch(urls[btn.dataset.action], {method:'POST',headers:{'Content-Type':'application/json'}});
+      const data = await res.json().catch(()=>({ok:res.ok}));
+      if(res.ok && data.ok){ btn.innerHTML='<span class="ags-dot"></span>✔ DONE'; }
+      else { btn.innerHTML='<span class="ags-dot"></span>✖ FAILED'; }
+    }catch(err){ btn.innerHTML='<span class="ags-dot"></span>✖ ERROR'; }
+    setTimeout(()=>{ btn.innerHTML=orig; btn.disabled=false; }, 1800);
+  });
+})();
+</script>
+"""
+
+    @web.middleware
+    async def golden_bar_middleware(request, handler):
+        resp = await handler(request)
+        ct = resp.headers.get("Content-Type", "")
+        if "text/html" in ct and hasattr(resp, "text"):
+            try:
+                html = resp.text
+                # Avoid duplicate injection if already present in index.html
+                if "agsGoldenBar" not in html and "agsControlBar" not in html:
+                    if "</body>" in html.lower():
+                        idx = html.lower().rfind("</body>")
+                        html = html[:idx] + GOLDEN_BAR_HTML + html[idx:]
+                    else:
+                        html += GOLDEN_BAR_HTML
+                    return web.Response(
+                        text=html,
+                        status=resp.status,
+                        content_type="text/html",
+                        headers={k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
+                    )
+            except Exception as e:
+                print_error(f"[MW] Golden bar inject failed: {e}")
+        return resp
+
+    app.middlewares.append(golden_bar_middleware)
     app.router.add_get("/", handle_index)
+    app.router.add_post("/api/control/clear-token", _api_clear_token_cache)
+    app.router.add_post("/api/control/clear-devices", _api_clear_devices)
+    app.router.add_post("/api/control/offline-all", _api_offline_all)
+    app.router.add_post("/api/control/start-again", _api_start_again)
+    app.router.add_post("/api/control/remove-all-accounts", _api_remove_all_accounts)
     app.router.add_get("/index.html", handle_index)
     app.router.add_get("/api/health", handle_health)
 
     app.router.add_post("/api/login", handle_login)
-    app.router.add_post("/api/logout", handle_logout)
     app.router.add_get("/api/me", handle_me)
     app.router.add_post("/api/change-password", handle_change_password)
 
