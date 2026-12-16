@@ -99,8 +99,8 @@ DEFAULT_CRAFTLAND_MAPS = [
 CRAFTLAND_MAPS: List[str] = list(DEFAULT_CRAFTLAND_MAPS)
 
 CRAFTLAND_AUTH_OPCODE = "83"
-CRAFTLAND_CLIENT_VERSION = "1.134.21"
-CRAFTLAND_DEVICE_ID = "2019121269"
+CRAFTLAND_CLIENT_VERSION = "1.132.9"
+CRAFTLAND_DEVICE_ID = "2019121229"
 CRAFTLAND_HEARTBEAT_SEC = 1.0
 CRAFTLAND_START_RETRY = 45.0
 CRAFTLAND_MAX_MATCH_DURATION = 700
@@ -352,7 +352,7 @@ class BotState:
 
     def increment_match(self, uid, map_slot: int = 1, map_code: str = ""):
         uid_str = str(uid)
-        self.total_matches = int(getattr(self, "total_matches", 0)) + 1
+        self.total_matches += 1
         if uid_str in self.accounts:
             acc = self.accounts[uid_str]
             acc["matches_played"] += 1
@@ -770,10 +770,9 @@ client = httpx.AsyncClient(
 
 headers = {
     "User-Agent": "UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
-    "Connection": "Keep-Alive",
-    "Accept-Encoding": "gzip",
+    "Accept-Encoding": "identity",
     "Content-Type": "application/x-www-form-urlencoded",
-    "Expect": "100-continue",
+    "Authorization": "Bearer",
     "X-Unity-Version": "2018.4.12f1",
     "X-GA-SV": "1789535859",
     "X-GA": "v1 1",
@@ -1005,39 +1004,7 @@ _VER_CONFIG_LOCK = asyncio.Lock()
 
 
 async def version_config():
-    global _VERSION_CACHE
-    now = time.time()
-    if _VERSION_CACHE and (now - _VERSION_CACHE[3]) < _VERSION_CACHE_TTL:
-        return _VERSION_CACHE[0], _VERSION_CACHE[1], _VERSION_CACHE[2]
-
-    async with _VER_CONFIG_LOCK:
-        now = time.time()
-        if _VERSION_CACHE and (now - _VERSION_CACHE[3]) < _VERSION_CACHE_TTL:
-            return _VERSION_CACHE[0], _VERSION_CACHE[1], _VERSION_CACHE[2]
-
-        app_version = await get_playstore_version()
-        api_url = (
-            "https://version.ggwhitehawk.com/live/ver.php"
-            f"?version={app_version}&lang=hi&device=android&channel=android"
-            "&appstore=googleplay&region=BD&whitelist_version=1.3.0&whitelist_sp_version=1.0.0"
-        )
-        for attempt in range(3):
-            try:
-                response = await client.get(api_url, timeout=10.0)
-                response.raise_for_status()
-                data = response.json()
-                server_url = data.get("server_url")
-                remote_version = data.get("remote_version")
-                latest_release_version = data.get("latest_release_version")
-                if server_url and remote_version and latest_release_version:
-                    _VERSION_CACHE = (latest_release_version, remote_version, server_url, time.time())
-                    return latest_release_version, remote_version, server_url
-            except Exception:
-                await asyncio.sleep(0.5 * (attempt + 1))
-
-        if _VERSION_CACHE:
-            return _VERSION_CACHE[0], _VERSION_CACHE[1], _VERSION_CACHE[2]
-        return ("OB55", CRAFTLAND_CLIENT_VERSION, "https://clientbp.ppmainecoonghj.com")
+    return ("OB55", "1.132.9", "https://loginbp.ppmainecoonghj.com")
 
 
 async def get_access_token(uid: str, password: str):
@@ -1219,8 +1186,8 @@ async def EncRypTMajoRLoGin(
     open_id: str,
     access_token: str,
     version: str,
-    platform: str = "4",
-    lang_code: str = "en",
+    platform: str = "8",
+    lang_code: str = "bn",
     region: str = "BD",
     device_info: Optional[dict] = None,
 ) -> bytes:
@@ -1228,42 +1195,43 @@ async def EncRypTMajoRLoGin(
         3: time.strftime("%Y-%m-%d %H:%M:%S"),
         4: "free fire",
         5: 1,
-        7: str(version),
-        8: "Android OS 11 / API-30 (RP1A.200720.011/230921V810)",
+        7: "1.132.9",
+        8: "Android OS 14 / API-34 (UP1A.231005.007/V816.0.15.0.UNQMIXM)",
         9: "Handheld",
-        10: "Grameenphone",
-        11: "WIFI",
-        12: 1708,
+        10: "WIFI",
+        11: "CarrierDataNetwork",
+        12: 1666,
         13: 750,
-        14: "480",
-        15: "ARM64 FP ASIMD AES | 2000 | 8",
-        16: 5767,
-        17: "Mali-G52 MC2",
-        18: "OpenGL ES 3.2 v1.r26p0-01eac0.f143e3f9482527bbad36b3ec27f93e59",
+        14: "352",
+        15: "ARM64 FP ASIMD AES | 2400 | 8",
+        16: 5563,
+        17: "Mali-G57 MC2",
+        18: "OpenGL ES 3.2",
         19: f"Google|{uuid.uuid4()}",
-        20: "103.200.36.134",
+        20: "14.242.36.36",
         21: str(lang_code),
         22: str(open_id),
-        23: str(platform),
+        23: "8",
         24: "Handheld",
-        25: "INFINIX MOBILITY LIMITED Infinix X6812",
+        25: "Xiaomi 2312DRAABI",
         26: str(region).upper(),
         29: str(access_token),
         30: 1,
-        41: "Grameenphone",
-        42: "WIFI",
+        41: "WIFI",
+        42: "Cellular",
         57: "7428b253defc164018c604a1ebbfebdf",
-        60: 110962,
-        61: 80611,
-        62: 1051,
-        64: 80829,
-        65: 110962,
-        66: 80829,
-        67: 110962,
+        60: 109685,
+        61: 58294,
+        62: 797,
+        63: 18000,
+        64: 58818,
+        65: 109685,
+        66: 58818,
+        67: 109685,
         73: 2,
-        74: "/data/app/~~MxBbX9YA6AkFscre_RExgw==/com.dts.freefireth-hLOkTeh1Q46L_oLV4UXQTg==/lib/arm64",
+        74: "/data/app/~~cqQgpdMykLQEM3odipXatw==/com.dts.freefireth-G6e5yOt1dtuXG5Ambhj18g==/lib/arm64",
         76: 1,
-        77: "b8e0cd5e295eee42f5860d3c86e483dd|/data/app/~~MxBbX9YA6AkFscre_RExgw==/com.dts.freefireth-hLOkTeh1Q46L_oLV4UXQTg==/base.apk",
+        77: "b8e0cd5e295eee42f5860d3c86e483dd|/data/app/~~cqQgpdMykLQEM3odipXatw==/com.dts.freefireth-G6e5yOt1dtuXG5Ambhj18g==/base.apk",
         78: 3,
         79: 2,
         81: "64",
@@ -1271,23 +1239,25 @@ async def EncRypTMajoRLoGin(
         85: 3,
         86: "OpenGLES2",
         87: 4095,
-        88: int(platform) if str(platform).isdigit() else 4,
-        91: {9: 65},
-        92: 10508,
+        88: 8,
+        89: b"FwQVTgUPX1UaUllDDwcWCRBpWAUOUgsvA1snWlBaO1kFYg==",
+        90: "City",
+        91: "C",
+        92: 8043,
         93: "android",
-        94: "KqsHT76RdsVKvnpkirzc2FQs3eu0OZChfZxMTZn+Rjv06Ri2qeOQkyPcdk5JceWKmXhOFFUPuNy9S8esTr37yCT5piY32iUcehVw0bL4F4lzAmyD",
+        94: "KqsHT4XbSZhqerDNUhjbS3DxG/4+I62zQU2tZFJN91kBUICAlZ5yujshLKvjlk/KiShfKfis8EeB1PMhFHIodWPncZC4fCHYF3TcTwNj95aWY/S3",
         95: 111207,
-        96: '{"cur_rate":[60,90],"support_etc2":false}',
+        96: '{"cur_rate":[60,90,120],"support_etc2":false}',
         97: 1,
         98: 1,
-        99: str(platform),
-        100: str(platform),
-        102: r"B\FFP[[\tf",
+        99: "4",
+        100: "4",
+        102: "GQ]        e",
         103: 1,
-        104: 28754,
+        104: 45174,
         105: 1,
-        106: "https://dl.ak.freefiremobile.com/live/ABHotUpdates/|https://core-ak.freefiremobile.com/live/ABHotUpdates/|a4332cb1c1a84e51dd77441e4856ed5a",
-        107: "1.477aa00e98bf924c",
+        106: "https://dl-bs.ggpolarbear.com/live/ABHotUpdates/|https://core-bs.ggpolarbear.com/live/ABHotUpdates/|a4332cb1c1a84e51dd77441e4856ed5a",
+        107: "1.9393e7b8e53e8aeb",
     }
     raw_proto = create_proto(fields)
     return await aes_encrypt(raw_proto, AES_KEY, AES_IV)
@@ -1298,9 +1268,9 @@ async def build_majorlogin_payload(open_id, access_token, platform, client_versi
         return await EncRypTMajoRLoGin(
             open_id=open_id,
             access_token=access_token,
-            version=str(verr or client_version),
-            platform=str(platform),
-            lang_code="en",
+            version="1.132.9",
+            platform="8",
+            lang_code="bn",
             region="BD",
             device_info=device_info,
         )
@@ -1313,6 +1283,7 @@ async def send_majorlogin(data: bytes, release_version: str, server_url: str):
     try:
         url = f"{server_url}MajorLogin" if server_url.endswith("/") else f"{server_url}/MajorLogin"
         req_headers = headers.copy()
+        req_headers["X-GA-SV"] = str(int(time.time()))
         req_headers["ReleaseVersion"] = str(release_version)
         req_headers["Host"] = server_url.replace("https://", "").replace("http://", "").split("/")[0]
         response = await client.post(url, headers=req_headers, data=data)
@@ -2465,34 +2436,6 @@ async def play_game_craftland(
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         optimize_udp_socket(sock)
         sock.setblocking(False)
-        use_udp_executor = False
-
-        async def _udp_send(payload: bytes, addr: Tuple[str, int]):
-            nonlocal use_udp_executor
-            if not use_udp_executor:
-                try:
-                    await loop.sock_sendto(sock, payload, addr)
-                    return
-                except NotImplementedError:
-                    use_udp_executor = True
-                    sock.setblocking(True)
-                    sock.settimeout(1.0)
-            await loop.run_in_executor(None, sock.sendto, payload, addr)
-
-        async def _udp_recv(bufsize: int = 65535, timeout: float = 1.0):
-            nonlocal use_udp_executor
-            if not use_udp_executor:
-                try:
-                    return await asyncio.wait_for(loop.sock_recvfrom(sock, bufsize), timeout=timeout)
-                except NotImplementedError:
-                    use_udp_executor = True
-                    sock.setblocking(True)
-                    sock.settimeout(timeout)
-            sock.settimeout(timeout)
-            try:
-                return await loop.run_in_executor(None, sock.recvfrom, bufsize)
-            except (socket.timeout, TimeoutError) as exc:
-                raise asyncio.TimeoutError() from exc
 
         udp_key_bytes = bytes.fromhex(udp_key)
         nr_layout = (await layouts_from_mask(match_code))[1]
@@ -2503,7 +2446,7 @@ async def play_game_craftland(
         join1_hex = await build_craftland_join_packet(1, account_id, match_id, 0, udp_key_bytes, match_code)
         join2_hex = await build_craftland_join_packet(2, account_id, match_id, 1, udp_key_bytes, match_code)
 
-        await _udp_send(bytes.fromhex(hello_hex), (resolved_ip, port))
+        await loop.sock_sendto(sock, bytes.fromhex(hello_hex), (resolved_ip, port))
         phase = "hello"
         phase_ts = time.time()
         auth_sent = False
@@ -2541,14 +2484,10 @@ async def play_game_craftland(
                 phase = "in_game"
                 last_activity = time.time()
                 try:
-                    await _udp_send(bytes.fromhex(auth448_pkt1_hex), (resolved_ip, port))
+                    await loop.sock_sendto(sock, bytes.fromhex(auth448_pkt1_hex), (resolved_ip, port))
                     await asyncio.sleep(0.6)
-                    await _udp_send(bytes.fromhex(auth448_pkt2_hex), (resolved_ip, port))
+                    await loop.sock_sendto(sock, bytes.fromhex(auth448_pkt2_hex), (resolved_ip, port))
                     print_success(f"[UDP #{match_index}] JOIN(3043) + AUTH(448) dispatched", uid=uid_str)
-                    try:
-                        bot_state.increment_match(uid_str, map_slot=map_slot, map_code=map_code)
-                    except Exception:
-                        pass
                     bot_state.update_status(uid_str, "IN_MATCH", await _get_match_count(uid_str))
                     if AUTO_MOVE_ENABLED and move_task is None:
                         move_task = asyncio.create_task(
@@ -2563,7 +2502,7 @@ async def play_game_craftland(
                 completed_cleanly = True
                 break
             try:
-                response, server_addr = await _udp_recv(65535, timeout=1.0)
+                response, server_addr = await asyncio.wait_for(loop.sock_recvfrom(sock, 65535), timeout=1.0)
                 if response:
                     last_activity = time.time()
                     frame = await decode_packet(response, udp_key_bytes, match_code)
@@ -2580,7 +2519,7 @@ async def play_game_craftland(
                                         0x68, nr_layout, 0, 2, None, 1,
                                         top_.to_bytes(2, "little"), udp_key_bytes,
                                     )
-                                    await _udp_send(pkt_, server_addr)
+                                    await loop.sock_sendto(sock, pkt_, server_addr)
                                     ack_top, ack_sent_at = top_, time.time()
                                 except Exception:
                                     pass
@@ -2606,7 +2545,7 @@ async def play_game_craftland(
                                 0x68, nr_layout, 0, 2, None, 1,
                                 next_expected.to_bytes(2, "little"), udp_key_bytes,
                             )
-                            await _udp_send(data_ack, server_addr)
+                            await loop.sock_sendto(sock, data_ack, server_addr)
                         except Exception:
                             pass
 
@@ -2618,17 +2557,17 @@ async def play_game_craftland(
                     if ptype == "PING":
                         _, reply = await reply_for(frame, udp_key_bytes, match_code)
                         if reply:
-                            await _udp_send(reply, server_addr)
+                            await loop.sock_sendto(sock, reply, server_addr)
                         continue
 
                     if phase == "hello" and cmd == 1:
                         phase = "join1"
                         phase_ts = time.time()
-                        await _udp_send(bytes.fromhex(join1_hex), (resolved_ip, port))
+                        await loop.sock_sendto(sock, bytes.fromhex(join1_hex), (resolved_ip, port))
                     elif phase == "join1" and (cmd == 3045 or (order_id is not None and order_id >= 1)):
                         phase = "join2"
                         phase_ts = time.time()
-                        await _udp_send(bytes.fromhex(join2_hex), (resolved_ip, port))
+                        await loop.sock_sendto(sock, bytes.fromhex(join2_hex), (resolved_ip, port))
                     elif phase == "join2" and (cmd == 3045 or (order_id is not None and order_id >= 3)):
                         await send_auth448()
 
@@ -2637,7 +2576,7 @@ async def play_game_craftland(
                 if phase == "hello":
                     if now - phase_ts > 5.0:
                         try:
-                            await _udp_send(bytes.fromhex(hello_hex), (resolved_ip, port))
+                            await loop.sock_sendto(sock, bytes.fromhex(hello_hex), (resolved_ip, port))
                         except Exception:
                             pass
                         phase_ts = now
@@ -2647,7 +2586,7 @@ async def play_game_craftland(
                 elif phase == "join1":
                     if now - phase_ts > 2.0:
                         try:
-                            await _udp_send(bytes.fromhex(join1_hex), (resolved_ip, port))
+                            await loop.sock_sendto(sock, bytes.fromhex(join1_hex), (resolved_ip, port))
                         except Exception:
                             pass
                         phase_ts = now
@@ -2657,7 +2596,7 @@ async def play_game_craftland(
                 elif phase == "join2":
                     if now - phase_ts > 2.0:
                         try:
-                            await _udp_send(bytes.fromhex(join2_hex), (resolved_ip, port))
+                            await loop.sock_sendto(sock, bytes.fromhex(join2_hex), (resolved_ip, port))
                         except Exception:
                             pass
                         phase_ts = now
@@ -2904,7 +2843,7 @@ async def functional_lone_wolf(
                     if not frames:
                         no_response_count += 1
                         if no_response_count > 120:
-                            print_warning(f"[GATEWAY] Silent timeout ({uid_str}) -> reconnecting...", uid=uid_str)
+                            print_warning(f"[GATEWAY] Silent timeout ({uid_str}). Reconnecting...", uid=uid_str)
                             raise ConnectionError("Gateway idle timeout")
                         continue
 
@@ -3025,7 +2964,7 @@ async def functional_lone_wolf(
                 play_matches.clear()
                 raise
             except Exception as e:
-                print_warning(f"[GATEWAY] TCP state ({uid_str}): {e} -> reconnecting...", uid=uid_str)
+                print_error(f"[GATEWAY] TCP state ({uid_str}): {e}", uid=uid_str)
                 play_matches[:] = [m for m in play_matches if not m.done()]
                 if writer:
                     try:
